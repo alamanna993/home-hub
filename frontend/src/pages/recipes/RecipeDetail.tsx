@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
-  CalendarPlus, Check, ChefHat, ExternalLink, MoreHorizontal, Pencil, ShoppingCart, Star, Trash2, X,
+  CalendarPlus, Check, ChefHat, ExternalLink, FileDown, MoreHorizontal, Pencil, ShoppingCart, Star, Trash2, X,
 } from 'lucide-react'
 import { Badge, Button, EmptyState, IconButton, Menu, Page, PageHeader, Panel, Skeleton } from '../../components/ui'
 import {
-  deleteRecipe, errorText, getRecipe, mediaUrl, restoreRecipe, shoppingFromRecipe, updateRecipe, type PantryLine, type Recipe,
+  deleteRecipe, downloadRecipePdf, errorText, getRecipe, mediaUrl, restoreRecipe, shoppingFromRecipe, updateRecipe, type PantryLine, type Recipe,
 } from '../../lib/api'
 import { cn } from '../../lib/utils'
 import { formatMinutes, hostOf, PantryMeter, PlanDialog, servesLabel } from './shared'
@@ -136,6 +136,12 @@ export default function RecipeDetail() {
             trigger={<IconButton icon={MoreHorizontal} label="More recipe actions" variant="secondary" />}
             items={[
               { label: r.favorite ? 'Remove from favorites' : 'Add to favorites', icon: Star, onSelect: toggleFavorite },
+              { label: 'Download PDF', icon: FileDown, onSelect: () => {
+                  const t = toast.loading('Making the PDF…')
+                  downloadRecipePdf(r.id, r.title)
+                    .then(() => toast.dismiss(t))
+                    .catch(e => toast.error(errorText(e, "Couldn't make the PDF"), { id: t }))
+                } },
               { separator: true },
               { label: 'Delete recipe', icon: Trash2, danger: true, onSelect: remove,
                 hint: 'Restorable for 30 days' },

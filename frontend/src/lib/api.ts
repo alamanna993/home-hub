@@ -344,6 +344,37 @@ export const importRecipe = (data: { url?: string; text?: string }) =>
 export const planRecipe = (id: number, date: string, meal_type: MealType) =>
   api.post<Meal>(`/recipes/${id}/plan`, { date, meal_type }).then(r => r.data)
 
+/** Hand a downloaded file to the browser (phones open the PDF viewer, where it can be saved or shared) */
+function saveFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
+}
+
+function pdfName(title: string) {
+  return (title.normalize('NFKD').replace(/[^\w\- ]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'recipe') + '.pdf'
+}
+
+/** One recipe as a PDF */
+export const downloadRecipePdf = async (id: number, title: string, photos = true) => {
+  const r = await api.get<Blob>(`/recipes/${id}/pdf`, { params: { photos }, responseType: 'blob', timeout: 120000 })
+  saveFile(r.data, pdfName(title))
+}
+
+/** A cookbook PDF with a cover and contents; no ids = every recipe */
+export const downloadCookbookPdf = async (opts: { ids?: number[]; title: string; photos: boolean }) => {
+  const r = await api.get<Blob>('/recipes/export.pdf', {
+    params: { ids: opts.ids?.join(','), title: opts.title, photos: opts.photos },
+    responseType: 'blob', timeout: 300000,
+  })
+  saveFile(r.data, pdfName(opts.title || 'cookbook'))
+}
+
 // ---- Photos ----
 /** Stored photos come back as /media/<name>.jpg; the app reaches them through the /api proxy.
  *  Anything else (an old remote link, a data URL) is used as it is. */

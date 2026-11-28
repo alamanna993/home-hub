@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { BookOpen, Clock, Link2, LayoutGrid, List, Plus, Search, Star, Trash2, Users } from 'lucide-react'
+import { BookOpen, Clock, FileDown, Link2, LayoutGrid, List, Plus, Search, Star, Trash2, Users } from 'lucide-react'
 import {
   Badge, Button, DataTable, EmptyState, IconButton, Input, Page, PageHeader, Panel, Select, Skeleton,
   type Column,
@@ -11,6 +11,7 @@ import { useEmeraldChat } from '../../hooks/useEmeraldChat'
 import { chat, errorText, getRecipes, getRecipeTrash, mediaUrl, type Recipe, type RecipeSort } from '../../lib/api'
 import { cn, timeAgo } from '../../lib/utils'
 import { formatMinutes, PantryMeter, servesLabel } from './shared'
+import ExportDialog from './ExportDialog'
 
 type View = 'grid' | 'list'
 const VIEW_KEY = 'hh_recipes_view'
@@ -37,6 +38,7 @@ export default function RecipeLibrary() {
   const [view, setView] = useState<View>(readView)
   const [link, setLink] = useState('')
   const [fetching, setFetching] = useState(false)
+  const [exporting, setExporting] = useState(false)
 
   // Paste a link and Emerald goes and gets the recipe, photo included
   async function saveFromLink(e: FormEvent) {
@@ -112,9 +114,12 @@ export default function RecipeLibrary() {
               Recently deleted <span className="text-muted tnum">{trashCount}</span>
             </Button>
           )}
+          {recipes && recipes.length > 0 && <Button icon={FileDown} onClick={() => setExporting(true)}>Export PDF</Button>}
           <Button variant="primary" icon={Plus} onClick={() => navigate('/recipes/new')}>New recipe</Button>
         </>}
       />
+      <ExportDialog open={exporting} onClose={() => setExporting(false)} all={recipes || []} shown={shown}
+        filtered={!!(query.trim() || tag) && shown.length !== (recipes || []).length} />
 
       <form onSubmit={saveFromLink} className="mb-5 flex flex-col gap-2 rounded-panel border border-emerald/30 bg-emerald/[0.06] p-3 sm:flex-row">
         <div className="relative flex-1">

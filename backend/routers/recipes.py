@@ -7,7 +7,7 @@ import re
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy import String, cast, or_
 from sqlalchemy.orm import Session
@@ -237,6 +237,40 @@ async def import_recipe(data: ImportRequest, db: Session = Depends(get_db)):
     if not data.url:
         raise HTTPException(status_code=400, detail="Paste a recipe link or the recipe text")
     return await fetch_recipe_draft(data.url, db)
+
+
+def _pdf_response(content: bytes, filename: str) -> Response:
+    from urllib.parse import quote
+    return Response(content=content, media_type="application/pdf", headers={
+        "Content-Disposition": f"attachment; filename=\"{filename}\"; filename*=UTF-8''{quote(filename)}",
+        "Cache-Control": "no-store",
+    })
+
+
+@router.get("/export.pdf")
+def export_cookbook(ids: Optional[str] = None, title: str = "Our Family Cookbook", photos: bool = True,
+                    db: Session = Depends(get_db)):
+    """A cookbook PDF: the recipes in `ids` (comma-separated), or all of them, A to Z."""
+    import recipe_pdf
+    from routers.media import MEDIA_DIR
+    q = live_recipes(db)
+    if ids:
+        wanted = [int(x) for x in ids.split(",") if x.strip().isdigit()]
+        q = q.filter(Recipe.id.in_(wanted))
+    recipes = sorted(q.all(), key=lambda r: r.title.lower())
+    if not recipes:
+        raise HTTPException(status_code=404, detail="No recipes to export")
+    pdf = recipe_pdf.cookbook_pdf(recipes, MEDIA_DIR, title=title[:120], photos=photos)
+    return _pdf_response(pdf, recipe_pdf.safe_filename(title, "cookbook"))
+
+
+@router.get("/{recipe_id}/pdf")
+def export_recipe(recipe_id: int, photos: bool = True, db: Session = Depends(get_db)):
+    """One recipe as a PDF, to print, keep or send."""
+    import recipe_pdf
+    from routers.media import MEDIA_DIR
+    r = get_live(db, recipe_id)
+    return _pdf_response(recipe_pdf.recipe_pdf(r, MEDIA_DIR, photos=photos), recipe_pdf.safe_filename(r.title))
 
 
 @router.get("/{recipe_id}")
