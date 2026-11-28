@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { Camera, Image as ImageIcon, Pencil, Sparkles, Trash2 } from 'lucide-react'
-import { Button, IconButton, Menu } from '../../components/ui'
+import { Button, ConfirmDialog, IconButton, Menu } from '../../components/ui'
 import { downscale } from '../../components/PhotoPicker'
 import { drawRecipePhoto, errorText, mediaUrl, setRecipePhoto, uploadPhoto, type Recipe } from '../../lib/api'
 import { cn } from '../../lib/utils'
@@ -17,6 +17,7 @@ export default function RecipePhoto({ recipe: r, onChange, className }: {
   const files = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState<null | 'saving' | 'drawing'>(null)
   const [broken, setBroken] = useState(false)
+  const [ask, setAsk] = useState<null | 'draw' | 'remove'>(null)
 
   async function pick(file?: File) {
     if (!file) return
@@ -92,13 +93,25 @@ export default function RecipePhoto({ recipe: r, onChange, className }: {
           items={[
             { label: 'Take a new photo', icon: Camera, onSelect: () => camera.current?.click() },
             { label: 'Choose a photo', icon: ImageIcon, onSelect: () => files.current?.click() },
-            { label: r.image_source === 'ai' ? 'Have Emerald draw it again' : 'Have Emerald draw one instead', icon: Sparkles, onSelect: draw },
+            { label: r.image_source === 'ai' ? 'Have Emerald draw it again' : 'Have Emerald draw one instead', icon: Sparkles,
+              onSelect: () => (r.image_source === 'ai' ? draw() : setAsk('draw')) },
             { separator: true },
-            { label: 'Remove photo', icon: Trash2, danger: true, onSelect: remove },
+            { label: 'Remove photo', icon: Trash2, danger: true, onSelect: () => (r.image_source === 'ai' ? remove() : setAsk('remove')) },
           ]} />
       </div>
       {overlay}
       {inputs}
+      {/* A family photo can't be got back once it's gone, so ask first */}
+      <ConfirmDialog
+        open={ask !== null}
+        onClose={() => setAsk(null)}
+        onConfirm={() => { const a = ask; setAsk(null); return a === 'draw' ? draw() : remove() }}
+        title={ask === 'draw' ? 'Replace your photo with a drawing?' : 'Remove this photo?'}
+        description={ask === 'draw'
+          ? 'Emerald will draw a picture in its place. Your photo won’t be kept.'
+          : 'The photo will be removed from this recipe and won’t be kept.'}
+        confirmLabel={ask === 'draw' ? 'Replace it' : 'Remove'}
+      />
     </div>
   )
 }

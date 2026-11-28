@@ -164,7 +164,7 @@ async def codex_vision(system: str, message: str, image_path: str, schema: dict,
         return _extract_json(text)
 
 
-DRAW_TIMEOUT = 240
+DRAW_TIMEOUT = 165   # under nginx's 180s proxy timeout, so the app hears why instead of a gateway error
 SESSION_RE = re.compile(r"session id:\s*([0-9a-f][0-9a-f-]{20,})", re.I)
 PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
