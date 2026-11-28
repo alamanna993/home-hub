@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { BookOpen, Clock, FileDown, Link2, LayoutGrid, List, Plus, Search, Star, Trash2, Users } from 'lucide-react'
+import { BookOpen, Clock, FileDown, Link2, LayoutGrid, List, Plus, Search, Sparkles, Star, Trash2, Users } from 'lucide-react'
 import {
   Badge, Button, DataTable, EmptyState, IconButton, Input, Page, PageHeader, Panel, Select, Skeleton,
   type Column,
@@ -12,6 +12,7 @@ import { chat, errorText, getRecipes, getRecipeTrash, mediaUrl, type Recipe, typ
 import { cn, timeAgo } from '../../lib/utils'
 import { formatMinutes, PantryMeter, servesLabel } from './shared'
 import ExportDialog from './ExportDialog'
+import MissingPhotos from './MissingPhotos'
 
 type View = 'grid' | 'list'
 const VIEW_KEY = 'hh_recipes_view'
@@ -39,6 +40,7 @@ export default function RecipeLibrary() {
   const [link, setLink] = useState('')
   const [fetching, setFetching] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [noPhoto, setNoPhoto] = useState(false)
 
   // Paste a link and Emerald goes and gets the recipe, photo included
   async function saveFromLink(e: FormEvent) {
@@ -55,9 +57,8 @@ export default function RecipeLibrary() {
     finally { setFetching(false) }
   }
 
-  useEffect(() => {
-    getRecipes({ sort }).then(setRecipes).catch(() => setRecipes([]))
-  }, [sort])
+  const reload = () => getRecipes({ sort }).then(setRecipes).catch(() => setRecipes(prev => prev ?? []))
+  useEffect(() => { reload() }, [sort]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { getRecipeTrash().then(t => setTrashCount(t.length)).catch(() => {}) }, [])
   useEffect(() => { try { localStorage.setItem(VIEW_KEY, view) } catch { /* private mode */ } }, [view])
 
@@ -70,10 +71,10 @@ export default function RecipeLibrary() {
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     return (recipes || []).filter(r =>
-      (!tag || r.tags.includes(tag)) &&
+      (!tag || r.tags.includes(tag)) && (!noPhoto || !r.image_url) &&
       (!q || [r.title, r.description, r.cuisine, ...r.tags, ...r.ingredients]
         .some(v => v?.toLowerCase().includes(q))))
-  }, [recipes, query, tag])
+  }, [recipes, query, tag, noPhoto])
 
   const ready = (recipes || []).filter(r => r.pantry && r.pantry.total > 0 && r.pantry.have === r.pantry.total).length
 
@@ -119,7 +120,7 @@ export default function RecipeLibrary() {
         </>}
       />
       <ExportDialog open={exporting} onClose={() => setExporting(false)} all={recipes || []} shown={shown}
-        filtered={!!(query.trim() || tag) && shown.length !== (recipes || []).length} />
+        filtered={!!(query.trim() || tag || noPhoto) && shown.length !== (recipes || []).length} />
 
       <form onSubmit={saveFromLink} className="mb-5 flex flex-col gap-2 rounded-panel border border-emerald/30 bg-emerald/[0.06] p-3 sm:flex-row">
         <div className="relative flex-1">
@@ -131,6 +132,11 @@ export default function RecipeLibrary() {
           {fetching ? 'Getting the recipe…' : 'Save recipe'}
         </Button>
       </form>
+
+      {recipes && recipes.length > 0 && (
+        <MissingPhotos missing={recipes.filter(r => !r.image_url).length} showing={noPhoto}
+          onShow={setNoPhoto} onProgress={reload} />
+      )}
 
       {/* Toolbar */}
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -180,7 +186,7 @@ export default function RecipeLibrary() {
         <Panel padded={false}>
           <EmptyState icon={Search} title="No recipes match"
             description="Try another word, or clear the tag filter."
-            action={<Button onClick={() => { setQuery(''); setTag(null) }}>Clear filters</Button>} />
+            action={<Button onClick={() => { setQuery(''); setTag(null); setNoPhoto(false) }}>Clear filters</Button>} />
         </Panel>
       ) : view === 'list' ? (
         <Panel padded={false}>
@@ -223,6 +229,11 @@ function RecipeCard({ recipe: r }: { recipe: Recipe }) {
             <div className="flex h-full items-end p-4">
               <span className="line-clamp-2 font-serif text-2xl leading-tight text-ink/25">{r.title}</span>
             </div>
+          )}
+          {r.image_url && !imageFailed && r.image_source === 'ai' && (
+            <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-surface/90 px-2 py-0.5 text-[11px] font-medium text-ink">
+              <Sparkles size={11} className="text-honey" aria-hidden /> Drawn by Emerald
+            </span>
           )}
           {r.favorite && (
             <span className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-surface/90">

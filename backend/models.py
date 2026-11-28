@@ -158,6 +158,8 @@ class Recipe(Base):
     cuisine = Column(String(100), nullable=True)
     source_url = Column(String(1000), nullable=True)
     image_url = Column(String(1000), nullable=True)
+    image_source = Column(String(20), nullable=True)     # 'photo' (family's own), 'web' (from a link), 'ai' (drawn by Emerald)
+    card_image_url = Column(String(1000), nullable=True) # the recipe card / cookbook page it was read from
     notes = Column(Text, nullable=True)
     favorite = Column(Boolean, default=False)
     created_by = Column(String(100), default="dashboard")

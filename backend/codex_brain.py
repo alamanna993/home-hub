@@ -164,6 +164,65 @@ async def codex_vision(system: str, message: str, image_path: str, schema: dict,
         return _extract_json(text)
 
 
+DRAW_TIMEOUT = 240
+SESSION_RE = re.compile(r"session id:\s*([0-9a-f][0-9a-f-]{20,})", re.I)
+PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _codex_home() -> str:
+    return os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+
+
+async def codex_draw(prompt: str, *, model=None, effort=None) -> bytes:
+    """Have Codex draw one picture and return its bytes. Only the image tool is switched
+    on for this run: no HomeHub tools, no shell, no files. Codex saves the picture under
+    CODEX_HOME/generated_images/<session id>/; that folder is read and then removed."""
+    if not await is_signed_in():
+        raise CodexError("Codex isn't signed in — connect it in Settings → Emerald.")
+    async with _RUN_SLOTS:
+        with tempfile.TemporaryDirectory(prefix="codex-draw-") as workdir:
+            out_file = os.path.join(workdir, "last.txt")
+            args = [CODEX_BIN, "exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
+                    "--sandbox", "read-only", "-C", workdir, "--color", "never", "-c", 'web_search="disabled"']
+            for feature in DISABLED_FEATURES:
+                if feature != "image_generation":
+                    args += ["--disable", feature]
+            args += ["--enable", "image_generation"]
+            if effort:
+                args += ["-c", f"model_reasoning_effort={_toml(effort)}"]
+            if model:
+                args += ["-m", model]
+            args += ["-o", out_file, "-"]
+            proc = await asyncio.create_subprocess_exec(
+                *args, stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            try:
+                stdout, stderr = await asyncio.wait_for(proc.communicate(prompt.encode("utf-8")), DRAW_TIMEOUT)
+            except asyncio.TimeoutError:
+                proc.kill()
+                await proc.wait()
+                raise CodexError(f"Drawing took longer than {DRAW_TIMEOUT}s")
+            output = stdout.decode("utf-8", "replace") + "\n" + stderr.decode("utf-8", "replace")
+            match = SESSION_RE.search(output)
+            if not match:
+                raise CodexError(_error_tail(output) or f"Codex exited with code {proc.returncode}")
+            folder = os.path.join(_codex_home(), "generated_images", match.group(1))
+            try:
+                pictures = sorted((os.path.join(folder, n) for n in (os.listdir(folder) if os.path.isdir(folder) else [])
+                                   if n.lower().endswith(PICTURE_EXTS)), key=os.path.getmtime)
+                if not pictures:
+                    raise CodexError(_error_tail(output) or "Codex didn't make a picture this time")
+                with open(pictures[-1], "rb") as f:
+                    return f.read()
+            finally:
+                shutil.rmtree(folder, ignore_errors=True)
+
+
+def is_quota_error(e: Exception) -> bool:
+    """Out of picture allowance, or signed out: no point trying the next recipe."""
+    return bool(re.search(r"limit|quota|429|unauthor|sign(ed)? ?in|expired|usage", str(e), re.I))
+
+
 async def codex_chat(system: str, message: str, *, model=None, effort=None) -> str:
     return await _run(_prompt(system, message), CHAT_TIMEOUT, model=model, effort=effort)
 

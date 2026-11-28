@@ -594,6 +594,17 @@ def try_resolve_pending_text(message: str, pending: dict, source: str, db: Sessi
     text = message.strip().rstrip(".!")
     tl = text.lower()
 
+    if pending.get("type") == "photo_recipe":
+        ids, options = pending["recipe_ids"], pending["options"]
+        if YES_RE.match(text) and len(ids) == 1:
+            return resolve_photo_recipe(pending, options[0], source, db)
+        if NO_RE.match(text):
+            return resolve_photo_recipe(pending, options[-1], source, db)
+        for opt in options[:-1]:
+            if len(tl) >= 3 and tl in opt.lower():
+                return resolve_photo_recipe(pending, opt, source, db)
+        return None
+
     if pending.get("type") == "photo_items":
         if YES_RE.match(text):
             return apply_photo_items(pending, source, db)
@@ -1142,10 +1153,11 @@ def _nullable(*types):
 
 
 VISION_SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["kind", "reply", "recipe", "items"],
+    "type": "object", "additionalProperties": False, "required": ["kind", "reply", "recipe", "items", "recipe_title"],
     "properties": {
-        "kind": {"type": "string", "enum": ["recipe", "items", "other"]},
+        "kind": {"type": "string", "enum": ["recipe", "items", "dish", "other"]},
         "reply": {"type": "string"},
+        "recipe_title": _nullable("string"),
         "recipe": {"anyOf": [{"type": "null"}, {
             "type": "object", "additionalProperties": False,
             "required": ["title", "description", "servings", "prep_minutes", "cook_minutes", "ingredients", "steps", "tags", "cuisine"],
@@ -1166,7 +1178,12 @@ VISION_SYSTEM = """You are Emerald, a family's home assistant, looking at a phot
   ingredient line (with amounts) and every step exactly as written; "items" is an empty list.
 - If it shows a grocery RECEIPT, or a fridge/pantry/shelf/haul of food and household goods: kind "items". List each distinct
   thing in "items" with a clean name (no brand codes or prices), quantity and unit when visible; "recipe" is null.
+- If it shows FOOD OR A DRINK THAT HAS BEEN MADE (a plated meal, a bowl, a pan, a baked good, a drink in a cup or glass),
+  not a written recipe: kind "dish". Set "recipe_title" to the title, copied exactly, of the family's saved recipe it is:
+  go by the family member's message first ("this is the lamb stew"), then by what the food looks like. Use null when
+  none of the saved recipes fits. "recipe" is null and "items" is empty.
 - Anything else: kind "other", answer helpfully in "reply".
+"recipe_title" is null unless kind is "dish".
 "reply" is one or two friendly sentences saying what you found."""
 
 
@@ -1187,12 +1204,16 @@ def apply_photo_items(pending: dict, source: str, db: Session) -> dict:
 async def handle_photo(db: Session, source: str, disk_path: str, public_path: str, message: str) -> dict:
     from llm import brain_chain, codex_options, _set_brain
     from codex_brain import CodexError, codex_vision
+    from models import Recipe
     from routers import recipes as rx
     if "codex" not in brain_chain(db):
         return {"reply": "📷 Reading photos needs Codex, and it isn't Emerald's brain right now. "
                          "Choose it in Settings → Emerald.", "action": "photo_unavailable"}
+    titles = [t for (t,) in rx.live_recipes(db).with_entities(Recipe.title).order_by(Recipe.title).limit(400).all()]
+    system = VISION_SYSTEM + ("\n\nThe family's saved recipes:\n" + "\n".join(f"- {t}" for t in titles)
+                              if titles else "\n\nThe family has no saved recipes yet.")
     try:
-        seen = await codex_vision(VISION_SYSTEM, message, disk_path, VISION_SCHEMA, **codex_options(db))
+        seen = await codex_vision(system, message, disk_path, VISION_SCHEMA, **codex_options(db))
     except CodexError as e:
         return {"reply": f"📷 I couldn't read that photo right now. Reading photos needs Codex to be signed in ({e}).",
                 "action": "photo_unavailable"}
@@ -1203,6 +1224,8 @@ async def handle_photo(db: Session, source: str, disk_path: str, public_path: st
         draft = {**r, "title": rx.unique_title(db, r["title"] or "Recipe from a photo"),
                  "source_url": None, "image_url": None, "notes": None, "favorite": False}
         recipe = rx.create_from_draft(draft, db, source)
+        recipe.card_image_url = public_path       # keep the card itself: it shows in the app and the cookbook
+        db.commit()
         card = {"id": recipe.id, "title": recipe.title, "image_url": recipe.image_url}
         n = len([l for l in recipe.ingredients if not rx.is_heading(l)])
         return {"reply": f"✅ Saved **{recipe.title}** from your photo: {n} ingredients, {len(recipe.steps)} steps. "
@@ -1219,7 +1242,64 @@ async def handle_photo(db: Session, source: str, disk_path: str, public_path: st
             return {"reply": question, "action": "ask_photo_items",
                     "pending": {"id": pid, "type": "confirm", "question": question, "items": [i["name"] for i in items],
                                 "options": options}}
+    if kind == "dish":
+        return dish_photo(db, source, public_path, message, seen)
     return {"reply": seen.get("reply") or "I couldn't make out much in that photo.", "action": "photo"}
+
+
+CAPTION_FILLER_RE = re.compile(r"\b(this|is|it|its|it's|that|the|a|an|our|my|here|photo|picture|pic|of|for|add|to|"
+                               r"recipe|made|we|i|just|look|at|tonight|today|some)\b", re.I)
+
+
+def _attach_dish_photo(db: Session, recipe_id: int, public_path: str) -> dict:
+    from models import Recipe
+    from routers import recipes as rx
+    r = rx.live_recipes(db).filter(Recipe.id == recipe_id).first()
+    if not r:
+        return {"reply": "🤔 That recipe isn't in Recipes any more, so I didn't add the photo.", "action": "clarified"}
+    replaced = bool(r.image_url)
+    r.image_url, r.image_source = public_path, "photo"
+    db.commit()
+    card = {"id": r.id, "title": r.title, "image_url": r.image_url}
+    reply = f"📷 Added your photo to **{r.title}**" + (", in place of the old picture." if replaced else ".")
+    return {"reply": reply, "action": "recipe_photo", "recipes": [card], "recipe": card}
+
+
+def dish_photo(db: Session, source: str, public_path: str, message: str, seen: dict) -> dict:
+    """A photo of food the family made: put it on the matching recipe, asking when unsure."""
+    import difflib
+    from routers import recipes as rx
+    recipes = rx.live_recipes(db).all()
+    by_title = {r.title.strip().lower(): r for r in recipes}
+    guess = by_title.get((seen.get("recipe_title") or "").strip().lower())
+    caption = " ".join(CAPTION_FILLER_RE.sub(" ", (message or "").lower()).split())
+    named = []
+    if caption:
+        named = [by_title[t] for t in difflib.get_close_matches(caption, list(by_title), n=3, cutoff=0.45)]
+        named += [r for r in recipes if caption in r.title.lower() and r not in named]
+    if guess and caption and guess in named:
+        return _attach_dish_photo(db, guess.id, public_path)   # the caption said which recipe
+    candidates = (([guess] if guess else []) + [r for r in named if r is not guess])[:3]
+    if not candidates:
+        what = (seen.get("reply") or "").strip()
+        return {"reply": (f"{what} " if what else "") + "📷 I couldn't tell which recipe that is. Send it again with "
+                         "the recipe's name as the caption, like \"this is the lamb stew\".", "action": "photo"}
+    pid = uuid.uuid4().hex[:12]
+    options = [f"📷 {r.title}" for r in candidates] + ["❌ Don't add it"]
+    PENDING[source] = {"id": pid, "type": "photo_recipe", "photo": public_path, "recipe_ids": [r.id for r in candidates],
+                       "options": options, "created": time.time()}
+    question = (f"📷 Is this **{candidates[0].title}**? I'll add the photo to it." if len(candidates) == 1
+                else "📷 Which recipe is this? I'll add the photo to it.")
+    return {"reply": question, "action": "ask_recipe_photo",
+            "pending": {"id": pid, "type": "confirm", "question": question, "options": options}}
+
+
+def resolve_photo_recipe(pending: dict, choice: str, source: str, db: Session) -> dict:
+    PENDING.pop(source, None)
+    options = pending["options"]
+    if choice in options[:-1]:
+        return _attach_dish_photo(db, pending["recipe_ids"][options.index(choice)], pending["photo"])
+    return {"reply": "👍 OK, I didn't add the photo.", "action": "clarified"}
 
 
 @router.post("/photo")
@@ -1270,7 +1350,9 @@ async def clarify(req: ClarifyRequest, db: Session = Depends(get_db), user: User
     if not choice:
         raise HTTPException(status_code=400, detail="No location choice provided")
     with changes.recording(req.source, f"Filed items: {choice}") as cs_id:
-        if pending.get("type") == "photo_items":
+        if pending.get("type") == "photo_recipe":
+            result = resolve_photo_recipe(pending, choice, req.source, db)
+        elif pending.get("type") == "photo_items":
             if choice.startswith("✅") or YES_RE.match(choice):
                 result = apply_photo_items(pending, req.source, db)
             else:

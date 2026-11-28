@@ -49,6 +49,7 @@ class RecipeUpdate(BaseModel):
     cuisine: Optional[str] = None
     source_url: Optional[str] = None
     image_url: Optional[str] = None
+    card_image_url: Optional[str] = None   # can only be cleared or set to a stored /media/ picture
     notes: Optional[str] = None
     favorite: Optional[bool] = None
 
@@ -140,6 +141,7 @@ def recipe_to_dict(r: Recipe, pantry: list[dict] | None = None) -> dict:
         "prep_minutes": r.prep_minutes, "cook_minutes": r.cook_minutes, "total_minutes": total or None,
         "ingredients": r.ingredients or [], "steps": r.steps or [], "tags": r.tags or [],
         "cuisine": r.cuisine, "source_url": r.source_url, "image_url": r.image_url, "notes": r.notes,
+        "image_source": r.image_source, "card_image_url": r.card_image_url,
         "favorite": bool(r.favorite), "created_by": r.created_by,
         "created_at": r.created_at.isoformat() if r.created_at else None,
         "updated_at": r.updated_at.isoformat() if r.updated_at else None,
@@ -195,9 +197,15 @@ def _apply(r: Recipe, data: dict):
         elif isinstance(value, str):
             value = value.strip() or None
         if field == "image_url":
-            from routers import media
-            if value:   # a link from the web becomes a photo kept on this server
+            is_link = bool(value) and value.startswith(("http://", "https://"))
+            if value == r.image_url and not is_link:
+                continue   # unchanged (the editor sends every field); keeps "drawn by Emerald" too
+            if is_link:   # a link from the web becomes a photo kept on this server
+                from routers import media
                 value = media.localize_url(value, data.get("source_url") or r.source_url)
+            r.image_source = None if not value else ("web" if is_link else "photo")
+        elif field == "card_image_url" and value and not value.startswith("/media/"):
+            continue
         setattr(r, field, value)
     if not r.title:
         raise HTTPException(status_code=400, detail="A recipe needs a title")
@@ -227,6 +235,37 @@ def list_trash(db: Session = Depends(get_db)):
     rows = (db.query(Recipe).filter(Recipe.deleted_at.isnot(None))
             .order_by(Recipe.deleted_at.desc()).all())
     return [recipe_to_dict(r) for r in rows]
+
+
+@router.get("/photos/status")
+def photo_job_status():
+    """Progress of "draw pictures for the recipes without one"."""
+    import recipe_art
+    return recipe_art.status()
+
+
+@router.post("/photos/draw-missing")
+async def draw_missing_photos(db: Session = Depends(get_db)):   # async: the job runs on this event loop
+    """Start drawing a picture for every recipe without a photo, one at a time, in the background."""
+    import recipe_art
+    return recipe_art.start_missing(db)
+
+
+@router.post("/{recipe_id}/draw-photo")
+async def draw_photo(recipe_id: int, db: Session = Depends(get_db)):
+    """Have Emerald draw a picture for this recipe (replaces its current one). Takes about a minute."""
+    import recipe_art
+    from codex_brain import CodexError
+    r = get_live(db, recipe_id)
+    try:
+        path = await recipe_art.draw_for(r, db)
+    except CodexError as e:
+        raise HTTPException(status_code=502, detail=f"Emerald couldn't draw a picture: {e}")
+    db.refresh(r)
+    r.image_url, r.image_source = path, "ai"
+    db.commit()
+    db.refresh(r)
+    return recipe_to_dict(r)
 
 
 @router.post("/import")

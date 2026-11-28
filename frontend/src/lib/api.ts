@@ -322,6 +322,10 @@ export interface RecipeDraft {
 }
 export interface Recipe extends RecipeDraft {
   id: number; total_minutes: number | null; favorite: boolean
+  /** Where the photo came from: the family's own, a web link, or drawn by Emerald */
+  image_source?: 'photo' | 'web' | 'ai' | null
+  /** The recipe card or cookbook page it was read from */
+  card_image_url?: string | null
   created_by?: string; created_at?: string; updated_at?: string
   deleted_at?: string | null; days_left?: number
   pantry?: PantrySummary
@@ -336,6 +340,19 @@ export const getRecipe = (id: number) => api.get<Recipe>(`/recipes/${id}`).then(
 export const createRecipe = (data: RecipeDraft) => api.post<Recipe>('/recipes/', data).then(r => r.data)
 export const updateRecipe = (id: number, data: Partial<RecipeDraft>) =>
   api.patch<Recipe>(`/recipes/${id}`, data).then(r => r.data)
+export const setRecipePhoto = (id: number, image_url: string | null) =>
+  api.patch<Recipe>(`/recipes/${id}`, { image_url }).then(r => r.data)
+export const clearRecipeCard = (id: number) =>
+  api.patch<Recipe>(`/recipes/${id}`, { card_image_url: null }).then(r => r.data)
+/** Emerald draws a picture for the recipe (about a minute) */
+export const drawRecipePhoto = (id: number) =>
+  api.post<Recipe>(`/recipes/${id}/draw-photo`, undefined, { timeout: 200_000 }).then(r => r.data)
+export interface PhotoJob {
+  running: boolean; total: number; done: number; failed: number
+  current: string | null; error: string | null; started_at: number | null; finished_at: number | null
+}
+export const drawMissingPhotos = () => api.post<PhotoJob>('/recipes/photos/draw-missing').then(r => r.data)
+export const getPhotoJob = () => api.get<PhotoJob>('/recipes/photos/status').then(r => r.data)
 export const deleteRecipe = (id: number) => api.delete(`/recipes/${id}`).then(r => r.data)
 export const restoreRecipe = (id: number) => api.post<Recipe>(`/recipes/${id}/restore`).then(r => r.data)
 export const getRecipeTrash = () => api.get<Recipe[]>('/recipes/trash').then(r => r.data)

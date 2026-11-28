@@ -85,7 +85,8 @@ def sweep_orphans(db, min_age_days: int = 7) -> int:
     if not os.path.isdir(MEDIA_DIR):
         return 0
     used: set[str] = set()
-    for model, col in ((Recipe, Recipe.image_url), (Item, Item.image_url), (FamilyMember, FamilyMember.photo_url)):
+    for model, col in ((Recipe, Recipe.image_url), (Recipe, Recipe.card_image_url),
+                       (Item, Item.image_url), (FamilyMember, FamilyMember.photo_url)):
         for (url,) in db.query(col).filter(col.like("/media/%")).all():
             used.add(url.removeprefix("/media/").replace("_t.jpg", ".jpg"))
     cutoff = time.time() - min_age_days * 86400

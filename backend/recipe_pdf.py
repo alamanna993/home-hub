@@ -110,6 +110,7 @@ def _styles() -> dict[str, ParagraphStyle]:
         "step": ParagraphStyle("Step", fontName=SERIF, fontSize=12, leading=18, textColor=INK, spaceAfter=7),
         "note": ParagraphStyle("Note", fontName=SERIF_ITALIC, fontSize=11.5, leading=17, textColor=INK),
         "small": ParagraphStyle("Small", fontName=SANS, fontSize=9, leading=12, textColor=MUTED),
+        "caption": ParagraphStyle("Caption", fontName=SERIF_ITALIC, fontSize=8.5, leading=11, textColor=MUTED),
         "cover": ParagraphStyle("Cover", fontName=SERIF_BOLD, fontSize=40, leading=46, textColor=INK, alignment=TA_CENTER),
         "coversub": ParagraphStyle("CoverSub", fontName=SANS, fontSize=13, leading=18, textColor=MUTED, alignment=TA_CENTER),
         "toch": ParagraphStyle("TocH", fontName=SERIF_BOLD, fontSize=22, leading=28, textColor=INK, spaceAfter=14),
@@ -183,6 +184,8 @@ def recipe_story(r, st: dict, media_dir: str, photos: bool = True) -> list:
     pic = _photo(r.image_url, media_dir, BODY_W, 2.7 * inch) if photos else None
     if pic:
         head += [Spacer(1, 10), pic]
+        if getattr(r, "image_source", None) == "ai":
+            head += [Spacer(1, 3), Paragraph("Picture drawn by Emerald", st["caption"])]
     story: list = head
 
     # Ingredients, in two balanced columns when the list is long
@@ -223,6 +226,9 @@ def recipe_story(r, st: dict, media_dir: str, photos: bool = True) -> list:
 
     if r.notes:
         story += [Paragraph("FAMILY NOTES", st["h2"]), Paragraph(_p(r.notes), st["note"])]
+    card = _photo(getattr(r, "card_image_url", None), media_dir, BODY_W, 6 * inch) if photos else None
+    if card:
+        story.append(KeepTogether([Paragraph("FROM THE ORIGINAL CARD", st["h2"]), Spacer(1, 4), card]))
     if r.source_url:
         url = escape(r.source_url)
         story += [Spacer(1, 14), Paragraph(f'Source: <link href="{url}" color="#3D5A80">{_p(r.source_url)}</link>', st["small"])]

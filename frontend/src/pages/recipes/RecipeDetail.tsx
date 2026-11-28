@@ -6,10 +6,11 @@ import {
 } from 'lucide-react'
 import { Badge, Button, EmptyState, IconButton, Menu, Page, PageHeader, Panel, Skeleton } from '../../components/ui'
 import {
-  deleteRecipe, downloadRecipePdf, errorText, getRecipe, mediaUrl, restoreRecipe, shoppingFromRecipe, updateRecipe, type PantryLine, type Recipe,
+  clearRecipeCard, deleteRecipe, downloadRecipePdf, errorText, getRecipe, mediaUrl, restoreRecipe, shoppingFromRecipe, updateRecipe, type PantryLine, type Recipe,
 } from '../../lib/api'
 import { cn } from '../../lib/utils'
 import { formatMinutes, hostOf, PantryMeter, PlanDialog, servesLabel } from './shared'
+import RecipePhoto from './RecipePhoto'
 
 export default function RecipeDetail() {
   const { id } = useParams()
@@ -196,9 +197,8 @@ export default function RecipeDetail() {
             </p>
           )}
         </div>
-        {r.image_url && !cooking && (
-          <img src={mediaUrl(r.image_url)} alt="" className="aspect-[4/3] w-full rounded-panel border border-line object-cover max-lg:order-first lg:w-80"
-            onError={e => { (e.target as HTMLImageElement).style.display = 'none' }} />
+        {!cooking && (
+          <RecipePhoto recipe={r} onChange={next => setRecipe({ ...r, ...next })} className="shrink-0 max-lg:order-first" />
         )}
       </div>
 
@@ -270,6 +270,20 @@ export default function RecipeDetail() {
           {r.notes && (
             <Panel title="Family notes">
               <p className="whitespace-pre-line font-serif text-[16px] leading-7 text-ink">{r.notes}</p>
+            </Panel>
+          )}
+
+          {r.card_image_url && !cooking && (
+            <Panel title="The original recipe card"
+              actions={<IconButton icon={Trash2} label="Remove the card photo" onClick={async () => {
+                if (!window.confirm('Remove the photo of the original card from this recipe?')) return
+                try { setRecipe({ ...r, ...(await clearRecipeCard(r.id)) }) } catch (e) { toast.error(errorText(e)) }
+              }} />}>
+              <a href={mediaUrl(r.card_image_url) || undefined} target="_blank" rel="noreferrer" className="block">
+                <img src={mediaUrl(r.card_image_url) || undefined} alt={`The original card for ${r.title}`}
+                  className="max-h-[32rem] w-full rounded-control border border-line bg-canvas object-contain" />
+              </a>
+              <p className="mt-2 text-xs text-muted">Kept from the photo Emerald read this recipe from. Tap to see it full size.</p>
             </Panel>
           )}
         </div>
