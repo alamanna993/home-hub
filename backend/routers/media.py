@@ -122,28 +122,28 @@ def _is_public_host(host: str) -> bool:
     return bool(infos)
 
 
-def fetch_image_bytes(url: str, referer: str | None = None) -> bytes:
+def fetch_image_bytes(url: str, referer: str | None = None, timeout: float = 20.0) -> bytes:
     """Download an image from the public internet. Every redirect hop is checked,
     so a public link can't bounce into the router or another machine on the LAN."""
-    return _fetch_public(url, referer, accept="image/*", want="image")[0]
+    return _fetch_public(url, referer, accept="image/*", want="image", timeout=timeout)[0]
 
 
 PAGE_MAX_BYTES = 4 * 1024 * 1024
 
 
-def fetch_page(url: str) -> tuple[str, str]:
+def fetch_page(url: str, timeout: float = 20.0) -> tuple[str, str]:
     """Download a public web page (same network checks as photos); returns (html, final url)."""
-    data, final = _fetch_public(url, None, accept="text/html,application/xhtml+xml", want="page")
+    data, final = _fetch_public(url, None, accept="text/html,application/xhtml+xml", want="page", timeout=timeout)
     return data.decode("utf-8", "replace"), final
 
 
-def _fetch_public(url: str, referer: str | None, accept: str, want: str) -> tuple[bytes, str]:
+def _fetch_public(url: str, referer: str | None, accept: str, want: str, timeout: float = 20.0) -> tuple[bytes, str]:
     current = url.strip()
     limit = MAX_BYTES if want == "image" else PAGE_MAX_BYTES
     headers = {"User-Agent": USER_AGENT if want == "image" else BROWSERISH_UA, "Accept": accept}
     if referer:
         headers["Referer"] = referer
-    with httpx.Client(timeout=20.0, follow_redirects=False, headers=headers) as client:
+    with httpx.Client(timeout=timeout, follow_redirects=False, headers=headers) as client:
         for _ in range(5):
             parts = urlparse(current)
             if parts.scheme not in ("http", "https") or not parts.hostname:

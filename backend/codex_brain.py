@@ -175,7 +175,7 @@ def _codex_home() -> str:
     return os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
 
 
-async def codex_draw(prompt: str, *, model=None, effort=None) -> bytes:
+async def codex_draw(prompt: str, *, model=None, effort=None, timeout: float = DRAW_TIMEOUT) -> bytes:
     """Have Codex draw one picture and return its bytes. Only the image tool is switched
     on for this run: no HomeHub tools, no shell, no files. Codex saves the picture under
     CODEX_HOME/generated_images/<session id>/; that folder is read and then removed."""
@@ -199,11 +199,11 @@ async def codex_draw(prompt: str, *, model=None, effort=None) -> bytes:
                 *args, stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             try:
-                stdout, stderr = await asyncio.wait_for(proc.communicate(prompt.encode("utf-8")), DRAW_TIMEOUT)
+                stdout, stderr = await asyncio.wait_for(proc.communicate(prompt.encode("utf-8")), timeout)
             except asyncio.TimeoutError:
                 proc.kill()
                 await proc.wait()
-                raise CodexError(f"Drawing took longer than {DRAW_TIMEOUT}s")
+                raise CodexError(f"Drawing took longer than {int(timeout)}s")
             output = stdout.decode("utf-8", "replace") + "\n" + stderr.decode("utf-8", "replace")
             match = SESSION_RE.search(output)
             if not match:
@@ -225,13 +225,13 @@ def is_quota_error(e: Exception) -> bool:
     return bool(re.search(r"limit|quota|429|unauthor|sign(ed)? ?in|expired|usage", str(e), re.I))
 
 
-SEARCH_TIMEOUT = 90
+SEARCH_TIMEOUT = 75
 
 
-async def codex_search(prompt: str, schema: dict, *, model=None, effort=None) -> dict:
+async def codex_search(prompt: str, schema: dict, *, model=None, effort=None, timeout: float = SEARCH_TIMEOUT) -> dict:
     """A run with only web search switched on (no HomeHub tools, shell or files),
     answering in the shape of `schema`."""
-    text = await _run(prompt, SEARCH_TIMEOUT, model=model, effort=effort, schema=schema, web=True)
+    text = await _run(prompt, timeout, model=model, effort=effort, schema=schema, web=True)
     try:
         return json.loads(text)
     except ValueError:

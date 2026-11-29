@@ -66,13 +66,14 @@ def picture_prompt(r) -> str:
     return "\n".join(lines)
 
 
-async def draw_for(recipe, db) -> str:
+async def draw_for(recipe, db, timeout: float | None = None) -> str:
     """Draw a picture for one recipe and store it; returns the /media/ path. Raises CodexError."""
-    from codex_brain import CodexError, codex_draw
+    from codex_brain import DRAW_TIMEOUT, CodexError, codex_draw
     from llm import codex_options
     from routers import media
     opts = codex_options(db)
-    data = await codex_draw(picture_prompt(recipe), model=opts["model"], effort=opts["effort"])
+    data = await codex_draw(picture_prompt(recipe), model=opts["model"], effort=opts["effort"],
+                            timeout=min(timeout or DRAW_TIMEOUT, DRAW_TIMEOUT))
     try:
         return media.save_image(data)
     except media.MediaError as e:
@@ -91,6 +92,13 @@ SEARCH_SCHEMA = {
 }
 MIN_W, MIN_H = 500, 330          # smaller than this looks poor on the recipe page and in print
 MAX_PAGES = 6
+FETCH_TIMEOUT = 12               # per page or photo download
+
+# Overall time limits, so a slow site can't outlast whoever is waiting:
+ROUTE_BUDGET = 160    # a tap in the app: under nginx's 180s proxy timeout
+TOOL_BUDGET = 105     # Emerald's chat tool: under the 120s MCP tool timeout
+JOB_BUDGET = 300      # the background job has no one waiting on a connection
+DRAW_RESERVE = 50     # time kept back for drawing when finding comes first
 
 
 def search_prompt(r) -> str:
@@ -155,18 +163,25 @@ def _usable(data: bytes) -> bool:
     return w >= MIN_W and h >= MIN_H and 0.4 <= w / h <= 2.6
 
 
-def _try_pages(pages: list[dict]) -> tuple[str, str]:
-    """Open each page in turn and keep the first good photo. Blocking: run in a thread."""
+def _try_pages(pages: list[dict], deadline: float) -> tuple[str, str]:
+    """Open each page in turn and keep the first good photo, starting no download that could
+    run past `deadline` (time.monotonic()). Blocking: run in a thread."""
     from routers import media
     tried: set[str] = set()
+
+    def time_left() -> float:
+        return deadline - time.monotonic()
+
     for p in pages[:MAX_PAGES]:
+        if time_left() < FETCH_TIMEOUT:
+            break
         page_url = (p.get("page_url") or "").strip()
         if not page_url.startswith(("http://", "https://")):
             continue
         candidates: list[str] = []
         final = page_url
         try:
-            html, final = media.fetch_page(page_url)
+            html, final = media.fetch_page(page_url, timeout=FETCH_TIMEOUT)
             candidates = page_photos(html, final)
         except media.MediaError as e:
             logger.info("Recipe page %s: %s", page_url[:80], e)
@@ -177,9 +192,11 @@ def _try_pages(pages: list[dict]) -> tuple[str, str]:
         for img in candidates[:4]:
             if img in tried:
                 continue
+            if time_left() < FETCH_TIMEOUT:
+                break
             tried.add(img)
             try:
-                data = media.fetch_image_bytes(img, referer=final)
+                data = media.fetch_image_bytes(img, referer=final, timeout=FETCH_TIMEOUT)
             except Exception as e:  # noqa: BLE001
                 logger.info("Photo %s: %s", img[:80], e)
                 continue
@@ -188,17 +205,21 @@ def _try_pages(pages: list[dict]) -> tuple[str, str]:
     raise NotFound("I couldn't find a photo online that the sites let apps download.")
 
 
-async def find_for(recipe, db) -> tuple[str, str]:
+async def find_for(recipe, db, deadline: float | None = None) -> tuple[str, str]:
     """Find a photo online for one recipe and store it; returns (/media/ path, page it came from).
     Raises CodexError (search failed) or NotFound."""
-    from codex_brain import codex_search
+    from codex_brain import SEARCH_TIMEOUT, codex_search
     from llm import codex_options
+    deadline = deadline or time.monotonic() + ROUTE_BUDGET
     opts = codex_options(db)
-    result = await codex_search(search_prompt(recipe), SEARCH_SCHEMA, model=opts["model"], effort=opts["effort"])
+    # leave at least a couple of downloads' worth of time for opening the pages
+    search_time = max(20.0, min(SEARCH_TIMEOUT, deadline - time.monotonic() - 2 * FETCH_TIMEOUT))
+    result = await codex_search(search_prompt(recipe), SEARCH_SCHEMA, model=opts["model"], effort=opts["effort"],
+                                timeout=search_time)
     pages = [p for p in (result.get("pages") or []) if isinstance(p, dict)]
     if not pages:
         raise NotFound("I couldn't find a recipe page with a photo of it online.")
-    return await asyncio.to_thread(_try_pages, pages)
+    return await asyncio.to_thread(_try_pages, pages, deadline)
 
 
 def site_of(url: str | None) -> str | None:
@@ -206,17 +227,21 @@ def site_of(url: str | None) -> str | None:
     return host.removeprefix("www.") or None
 
 
-async def fill(recipe, db, how: str) -> dict:
+async def fill(recipe, db, how: str, budget: float = ROUTE_BUDGET) -> dict:
     """Give one recipe a photo: 'web' finds one, 'ai' draws one, 'web_then_ai' draws when
     nothing usable is found. Returns {path, source, credit}. Raises CodexError / NotFound."""
+    end = time.monotonic() + budget
     if how in ("web", "web_then_ai"):
         try:
-            path, page = await find_for(recipe, db)
+            path, page = await find_for(recipe, db, end - (DRAW_RESERVE if how == "web_then_ai" else 0))
             return {"path": path, "source": "web", "credit": page}
         except NotFound:
             if how == "web":
                 raise
-    return {"path": await draw_for(recipe, db), "source": "ai", "credit": None}
+    left = end - time.monotonic()
+    if left < 25:
+        raise NotFound("I ran out of time looking online. Try again, or have Emerald draw one.")
+    return {"path": await draw_for(recipe, db, timeout=left), "source": "ai", "credit": None}
 
 
 def put_photo(r, got: dict):
@@ -262,7 +287,7 @@ async def _run_missing(ids: list[int], mode: str):
                     continue
                 JOB["current"] = r.title
                 try:
-                    got = await fill(r, db, mode)
+                    got = await fill(r, db, mode, budget=JOB_BUDGET)
                 except NotFound:
                     JOB["not_found"] += 1
                     JOB["done"] += 1

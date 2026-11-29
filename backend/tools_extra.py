@@ -186,7 +186,7 @@ async def run(name: str, args: dict, db, source: str):
             return (f"'{r.title}' already has a photo. Ask whether to replace it, then call again with replace=true.")
         how = {"draw": "ai", "find_or_draw": "web_then_ai"}.get((args.get("how") or "find").strip().lower(), "web")
         try:
-            got = await recipe_art.fill(r, db, how)
+            got = await recipe_art.fill(r, db, how, budget=recipe_art.TOOL_BUDGET)
         except recipe_art.NotFound as e:
             return f"No photo for '{r.title}': {e} Offer to draw one instead."
         except CodexError as e:
