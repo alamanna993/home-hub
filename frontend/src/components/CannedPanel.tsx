@@ -62,7 +62,9 @@ export default function CannedPanel({ cans, suggestions, onItem, onReload }: {
     setSaving(item.id)
     try {
       onItem(await updateItem(item.id, { expiration_date: iso } as Partial<Item>))
-      setEditing(null)
+      // Changing a date takes two picks (month, then year), each saved as it's made, so the row
+      // stays open until "Done". A can that had no date closes once its date is complete.
+      if (item.days_left == null) setEditing(null)
     } catch (e) { toast.error(errorText(e, "Couldn't save the date")) }
     finally { setSaving(null) }
   }
@@ -131,6 +133,7 @@ export default function CannedPanel({ cans, suggestions, onItem, onReload }: {
                     <MonthYearInput value={i.expiration_date} disabled={saving === i.id}
                       className="w-full sm:w-64" onChange={iso => saveDate(i, iso)} />
                   )}
+                  {editingThis && <Button size="sm" variant="primary" onClick={() => setEditing(null)}>Done</Button>}
                   <Menu label={`More for ${i.name}`}
                     trigger={<IconButton icon={MoreHorizontal} label={`More for ${i.name}`} size="sm" />}
                     items={[

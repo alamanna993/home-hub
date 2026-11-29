@@ -73,6 +73,7 @@ async def build_briefing(db: Session) -> str:
         lines += [f"  {who}: {', '.join(titles)}" for who, titles in sorted(by_person.items())]
 
     soon = (db.query(Item).filter(Item.expiration_date.isnot(None), Item.expiration_date <= today + timedelta(days=3),
+                                  Item.canned.isnot(True),   # cans have their own line below
                                   (Item.quantity.is_(None)) | (Item.quantity > 0)).order_by(Item.expiration_date).all())
     if soon:
         def when(i):
