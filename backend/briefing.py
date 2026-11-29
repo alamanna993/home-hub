@@ -11,6 +11,7 @@ from models import CalendarEvent, Chore, Item, MealPlan, Setting, ShoppingItem
 logger = logging.getLogger("homehub-briefing")
 logging.getLogger("httpx").setLevel(logging.WARNING)   # its INFO lines would print the bot token
 
+CANS_DAILY_DAYS = 14   # inside this many days a can is in every morning's briefing
 SEND_WINDOW_HOURS = 5   # after a restart, a missed briefing is still sent if it's no more than this late
 
 
@@ -30,7 +31,7 @@ def chores_due_today(chores: list, today: date) -> list:
 async def build_briefing(db: Session) -> str:
     from routers.calendar import get_external_events
     from routers.chores import chore_to_dict
-    from routers.items import is_low
+    from routers.items import CANNED_WARNING_DAYS, days_left, is_low
 
     today = date.today()
     start = datetime.combine(today, datetime.min.time())
@@ -78,6 +79,19 @@ async def build_briefing(db: Session) -> str:
             d = (i.expiration_date - today).days
             return "expired" if d < 0 else "today" if d == 0 else "tomorrow" if d == 1 else f"in {d} days"
         lines += ["", "Use soon: " + ", ".join(f"{i.name} ({when(i)})" for i in soon[:8])]
+
+    # Cans are warned about 3 months ahead. A daily message can't repeat that for 90 days, so:
+    # every morning once one is within 2 weeks (or past its date), otherwise just on Mondays.
+    cans = sorted((i for i in db.query(Item).filter(Item.canned.is_(True), Item.expiration_date.isnot(None),
+                                                    (Item.quantity.is_(None)) | (Item.quantity > 0)).all()
+                   if days_left(i) <= CANNED_WARNING_DAYS), key=lambda i: i.expiration_date)
+    if cans and (today.weekday() == 0 or cans[0].expiration_date <= today + timedelta(days=CANS_DAILY_DAYS)):
+        def left(i):
+            d = days_left(i)
+            return ("past its date" if d < 0 else "today" if d == 0 else "tomorrow" if d == 1 else
+                    f"in {d} days" if d < 21 else f"in {round(d / 7)} weeks" if d < 60 else f"in {round(d / 30)} months")
+        lines += ["", "Cans to use up: " + ", ".join(f"{i.name} ({left(i)})" for i in cans[:6])
+                  + (f" and {len(cans) - 6} more" if len(cans) > 6 else "")]
 
     low = [i for i in db.query(Item).all() if is_low(i)]
     if low:

@@ -1,3 +1,4 @@
+import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func
@@ -182,6 +183,7 @@ class ItemCreate(BaseModel):
     category_id: Optional[int] = None
     notes: Optional[str] = None
     expiration_date: Optional[date] = None
+    canned: Optional[bool] = None
     pack_size: Optional[float] = None
     pack_unit: Optional[str] = None
     open_amount: Optional[float] = None
@@ -200,12 +202,14 @@ class ItemUpdate(BaseModel):
     category_id: Optional[int] = None
     notes: Optional[str] = None
     expiration_date: Optional[date] = None
+    canned: Optional[bool] = None
     pack_size: Optional[float] = None
     pack_unit: Optional[str] = None
     open_amount: Optional[float] = None
 
 
 EXPIRING_SOON_DAYS = 3
+CANNED_WARNING_DAYS = 90   # cans last long, so they're flagged about 3 months ahead
 
 
 def is_expired(item: Item) -> bool:
@@ -216,6 +220,49 @@ def expires_soon(item: Item) -> bool:
     if item.expiration_date is None or is_expired(item):
         return False
     return item.expiration_date <= date.today() + timedelta(days=EXPIRING_SOON_DAYS)
+
+
+def warn_days(item: Item) -> int:
+    """How many days before its date an item counts as needing attention."""
+    return CANNED_WARNING_DAYS if item.canned else EXPIRING_SOON_DAYS
+
+
+def days_left(item: Item) -> int | None:
+    """Days until the date (negative once past); None without a date."""
+    return (item.expiration_date - date.today()).days if item.expiration_date else None
+
+
+def use_up_soon(item: Item) -> bool:
+    """A can inside its 3-month window (not yet past its date)."""
+    d = days_left(item)
+    return bool(item.canned) and d is not None and 0 <= d <= CANNED_WARNING_DAYS
+
+
+def needs_attention(item: Item) -> bool:
+    """Past its date, or inside its warning window (3 days for most food, 3 months for cans)."""
+    d = days_left(item)
+    return d is not None and d <= warn_days(item)
+
+
+# Names that say "this is probably a can". Only ever a suggestion the family confirms.
+LOOKS_CANNED_RE = re.compile(
+    r"\b(canned|tinned|soups?|chowder|baked beans|beans|tuna|sardines?|anchov\w+|chickpeas|garbanzo\w*|"
+    r"tomatoes|tomato (?:sauce|paste)|peaches|pears|pineapple|fruit cocktail|olives|coconut milk|"
+    r"evaporated milk|condensed milk|pumpkin (?:puree|pie filling)|cranberry sauce|pot roast|chunk chicken|"
+    r"chili|stew|corn|peas|carrots|spinach|mushrooms|salmon|clams?|crab|corned beef|enchilada sauce)\b", re.I)
+COLD_PLACE_RE = re.compile(r"fridge|refrigerat|freezer", re.I)
+
+
+def looks_canned(item: Item) -> bool:
+    if item.canned or not LOOKS_CANNED_RE.search(item.name or ""):
+        return False
+    where = " ".join(l.name for l in _chain(item.location)) if item.location else ""
+    return not COLD_PLACE_RE.search(where)
+
+
+def _chain(loc):
+    from location_tree import path_of
+    return path_of(loc)
 
 
 def location_ref(loc) -> dict | None:
@@ -242,6 +289,9 @@ def item_to_dict(item: Item) -> dict:
         "category": {"id": item.category.id, "name": item.category.name, "icon": item.category.icon, "color": item.category.color} if item.category else None,
         "notes": item.notes,
         "expiration_date": item.expiration_date.isoformat() if item.expiration_date else None,
+        "canned": bool(item.canned),
+        "days_left": days_left(item),
+        "use_up_soon": use_up_soon(item),
         "image_url": item.image_url,
         "pack_size": item.pack_size,
         "pack_unit": item.pack_unit,
@@ -265,7 +315,8 @@ def list_items(
     location_name: Optional[str] = None,   # a room by name, and everything inside it
     unlocated: bool = False,               # only items with no location assigned
     low_stock_only: bool = False,
-    expiring_only: bool = False,           # expired or expiring within EXPIRING_SOON_DAYS
+    expiring_only: bool = False,           # past its date, or inside its window (3 days; cans 3 months)
+    canned_only: bool = False,             # cans and jars
     db: Session = Depends(get_db),
 ):
     query = db.query(Item)
@@ -285,8 +336,10 @@ def list_items(
     items = query.order_by(Item.name).all()
     if low_stock_only:
         items = [i for i in items if is_low(i)]
+    if canned_only:
+        items = [i for i in items if i.canned]
     if expiring_only:
-        items = [i for i in items if is_expired(i) or expires_soon(i)]
+        items = [i for i in items if needs_attention(i)]
         items.sort(key=lambda i: i.expiration_date)
     return [item_to_dict(i) for i in items]
 
@@ -312,6 +365,31 @@ def get_stats(db: Session = Depends(get_db)):
             for l in recent_logs
         ],
     }
+
+
+@router.get("/canned-suggestions")
+def canned_suggestions(db: Session = Depends(get_db)):
+    """Items whose names look like cans or jars and that aren't marked as canned yet,
+    for the family to confirm. Nothing is marked automatically."""
+    return [item_to_dict(i) for i in db.query(Item).order_by(Item.name).all() if looks_canned(i)]
+
+
+class BulkCanned(BaseModel):
+    ids: list[int]
+    canned: bool = True
+
+
+@router.post("/bulk-canned")
+def bulk_canned(data: BulkCanned, source: str = "dashboard", db: Session = Depends(get_db)):
+    """Mark several items as canned (or not)."""
+    items = db.query(Item).filter(Item.id.in_(data.ids)).all()
+    for item in items:
+        item.canned = data.canned
+        item.updated_at = datetime.utcnow()
+        db.add(AuditLog(action="updated", item_name=item.name, changed_by=source,
+                        details=f"canned: {not data.canned} → {data.canned} (bulk)"))
+    db.commit()
+    return {"ok": True, "updated": len(items)}
 
 
 @router.get("/{item_id}")

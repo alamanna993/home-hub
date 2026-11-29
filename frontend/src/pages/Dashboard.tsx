@@ -12,7 +12,7 @@ import { Button, EmptyState, Page, Panel, Skeleton } from '../components/ui'
 import { EmeraldMark } from '../components/EmeraldMark'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
 import { useAuth } from '../hooks/useAuth'
-import { cn } from '../lib/utils'
+import { cn, daysLeftText } from '../lib/utils'
 import { getUse24, formatTime } from '../lib/time'
 
 function ymd(d: Date) {
@@ -74,6 +74,7 @@ export default function Dashboard() {
   const low = (items ?? []).filter(i => i.is_low_stock)
   const expiring = (items ?? []).filter(i => i.expires_soon && !i.is_expired)
   const expired = (items ?? []).filter(i => i.is_expired)
+  const cansSoon = (items ?? []).filter(i => i.use_up_soon && !i.expires_soon)   // cans inside their 3-month window
 
   async function tick(c: Chore) {
     setChores(cur => cur && cur.map(x => (x.id === c.id ? { ...x, done_this_period: !c.done_this_period } : x)))
@@ -89,8 +90,18 @@ export default function Dashboard() {
     if (meals && !dinner) n.push({ key: 'dinner', text: 'Nothing planned for dinner', ask: 'What can I make for dinner tonight?' })
     if (expired.length) n.push({ key: 'expired', text: `${expired[0].name}${expired.length > 1 ? ` and ${expired.length - 1} more are` : ' is'} past the date`, ask: 'What has expired?' })
     if (expiring.length) n.push({ key: 'exp', text: `${expiring[0].name}${expiring.length > 1 ? ` and ${expiring.length - 1} more` : ''} expire${expiring.length > 1 ? '' : 's'} soon`, ask: 'What recipes could use the food that expires soon?' })
+    if (cansSoon.length) {
+      const first = [...cansSoon].sort((a, b) => (a.days_left ?? 0) - (b.days_left ?? 0))[0]
+      n.push({
+        key: 'cans',
+        text: cansSoon.length === 1
+          ? `${first.name} (canned) expires ${daysLeftText(first.days_left ?? 0)}`
+          : `${cansSoon.length} cans expire within 3 months`,
+        ask: 'Which cans expire soon, and what could I make with them?',
+      })
+    }
     return n
-  }, [meals, dinner, expired, expiring])
+  }, [meals, dinner, expired, expiring, cansSoon])
 
   if (error) {
     return (

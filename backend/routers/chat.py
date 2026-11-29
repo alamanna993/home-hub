@@ -301,6 +301,13 @@ LINK_FILLER = {"save", "add", "import", "grab", "get", "this", "that", "recipe",
                "new", "and", "for", "us", "our"}
 
 
+# "3 cans of black beans", "canned tomatoes": the family said it's canned
+CANNED_WORD_RE = re.compile(r"\b(canned|tinned|cans? of|tins? of)\b", re.I)
+# Talk about cans that isn't simply adding some ("which cans expire soon?", "the beans are canned") belongs to
+# the tool agent: the quick parser knows nothing about them. ("can" alone is also a verb, so only these forms.)
+CANNED_TOPIC_RE = re.compile(r"\b(canned|tinned|jarred|cans)\b", re.I)
+
+
 def recipe_link_in(message: str) -> str | None:
     """The link, when the message is just a link (or 'save this recipe <link>')."""
     links = LINK_RE.findall(message)
@@ -704,6 +711,7 @@ async def handle_action(parsed: dict, req: ChatRequest, db: Session) -> dict:
             category_id=cat_id,
             notes=parsed.get("notes"),
             expiration_date=expires,
+            canned=True if CANNED_WORD_RE.search(req.message) else None,
         )
         result = create_item(data, source=req.source, db=db)
         if any(parsed.get(k) is not None for k in ("open_amount", "pack_size", "pack_unit")):
@@ -1106,6 +1114,8 @@ async def _chat(req: ChatRequest, db: Session) -> dict:
         if parsed.get("action") == "list_items" and not parsed.get("category") and not parsed.get("location") \
                 and re.search(r"calendar|schedule|event|appointment|chore|meal|dinner plan", req.message, re.I) \
                 and not parsed.get("no_ai"):
+            return await conversational_reply(req, db, parsed)
+        if CANNED_TOPIC_RE.search(req.message) and parsed.get("action") != "add_item" and not parsed.get("no_ai"):
             return await conversational_reply(req, db, parsed)
         result = await handle_action(parsed, req, db)
         if result.pop("_miss", None) and not parsed.get("no_ai"):

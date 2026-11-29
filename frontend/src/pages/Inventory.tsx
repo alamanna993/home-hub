@@ -9,7 +9,7 @@ import ItemModal from '../components/ItemModal'
 import {
   Badge, Button, ConfirmDialog, DataTable, Dialog, EmptyState, Field, Input, Page, PageHeader, Panel, Select, Skeleton, type Column,
 } from '../components/ui'
-import { cn } from '../lib/utils'
+import { cn, daysLeftText, monthYearLabel } from '../lib/utils'
 import toast from 'react-hot-toast'
 
 const SORTS: Record<string, { label: string; cmp: (a: Item, b: Item) => number }> = {
@@ -46,6 +46,7 @@ const fmtDay = (iso: string) => {
 }
 
 const SEP = ' › '
+const CANNED = 'canned'   // a filter choice next to the categories
 
 /** Where an item is, relative to the location being viewed: inside Office, 'Bookshelf › Right side' */
 const whereFrom = (item: Item, here?: Location) => {
@@ -58,9 +59,10 @@ const whereFrom = (item: Item, here?: Location) => {
 
 function ItemStatus({ item }: { item: Item }) {
   if (item.is_expired) return <Badge tone="danger" icon={AlertTriangle}>Expired {fmtDay(item.expiration_date!)}</Badge>
-  if (item.expires_soon) return <Badge tone="warn">Use by {fmtDay(item.expiration_date!)}</Badge>
+  if (item.expires_soon) return <Badge tone="warn">{item.canned ? 'Best by' : 'Use by'} {fmtDay(item.expiration_date!)}</Badge>
+  if (item.use_up_soon) return <Badge tone="warn">Best by {monthYearLabel(item.expiration_date!)} · {daysLeftText(item.days_left!)}</Badge>
   if (item.is_low_stock) return <Badge tone="warn">Running low</Badge>
-  if (item.expiration_date) return <span className="text-ui text-muted">Use by {fmtDay(item.expiration_date)}</span>
+  if (item.expiration_date) return <span className="text-ui text-muted">{item.canned ? `Best by ${monthYearLabel(item.expiration_date)}` : `Use by ${fmtDay(item.expiration_date)}`}</span>
   return null
 }
 
@@ -140,7 +142,8 @@ export default function Inventory() {
       if (showingItems) {
         const params: Record<string, unknown> = {}
         if (search) params.search = search
-        if (catFilter) params.category_id = catFilter
+        if (catFilter === CANNED) params.canned_only = true
+        else if (catFilter) params.category_id = catFilter
         if (locParam === 'none') params.unlocated = true
         else if (locParam) params.location_id = locParam   // includes everything inside it
         jobs.push(getItems(params).then(setItems))
@@ -296,6 +299,7 @@ export default function Inventory() {
         {showingItems && <>
           <Select aria-label="Filter by category" value={catFilter} onChange={e => setCatFilter(e.target.value)} className="sm:w-48">
             <option value="">All categories</option>
+            <option value={CANNED}>🥫 Canned food</option>
             {categories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
           </Select>
           <Select aria-label="Sort items" value={sort} onChange={e => changeSort(e.target.value)} className="sm:ml-auto sm:w-48">

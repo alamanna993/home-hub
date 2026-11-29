@@ -48,6 +48,7 @@ class Item(Base):
     image_url = Column(String(500), nullable=True)
     notes = Column(Text, nullable=True)
     expiration_date = Column(Date, nullable=True)       # for food — created_at is the entry date
+    canned = Column(Boolean, default=False)             # cans and jars: warned about 3 months before the date
     # The opened package: "1 package of bagels, 1 bagel left" / "1 tub, a quarter left".
     # With pack_unit set, open_amount counts those units; without it, open_amount is a
     # fraction (0–1) of the package. NULL open_amount = nothing open (all packages full).

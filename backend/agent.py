@@ -64,15 +64,17 @@ TOOLS = [
            "sublocation": _S("where inside the room, as a path: 'Bookshelf > Right side > Third shelf up'"),
            "category": _S("best-fit category, e.g. Books / Media"),
            "author": _S("author/artist/creator for books & media"),
-           "notes": _S("extra details"), "expiration_date": _S("YYYY-MM-DD for food"),
+           "notes": _S("extra details"), "expiration_date": _S("YYYY-MM-DD. Cans print only month and year: use the LAST day of that month (best by March 2028 -> 2028-03-31)"),
+           "canned": {"type": "boolean", "description": "true for canned or jarred food (cans, tins, jars): these are warned about 3 months before their date"},
            "open_amount": {"type": "number", "description": "what's left in the opened package: a count of pack_unit pieces (1 bagel), or a fraction 0-1 when there's no pack_unit (0.25 = a quarter of the tub)"},
            "pack_unit": _S("piece name when counted, singular, e.g. bagel"),
            "pack_size": {"type": "number", "description": "pieces in a full package, e.g. 6"}}, ["name"]),
-    _tool("update_item", "Update an inventory item found by name: quantity (whole packages), location, category, author/artist, notes, expiration date, or how much is left in the opened package. Only pass fields to change.",
+    _tool("update_item", "Update an inventory item found by name: quantity (whole packages), location, category, author/artist, notes, expiration date, whether it's canned, or how much is left in the opened package. Only pass fields to change.",
           {"name": _S("item name to find"), "quantity": {"type": "number", "description": "new quantity"},
            "location": _S("new room"), "sublocation": _S("where inside the room, as a path: 'Bookshelf > Right side'"),
            "category": _S("category name"), "author": _S("author/artist/creator for books & media"),
-           "notes": _S("new notes"), "expiration_date": _S("YYYY-MM-DD"),
+           "notes": _S("new notes"), "expiration_date": _S("YYYY-MM-DD. Cans print only month and year: use the LAST day of that month (best by March 2028 -> 2028-03-31)"),
+           "canned": {"type": "boolean", "description": "true for canned or jarred food (cans, tins, jars): these are warned about 3 months before their date"},
            "open_amount": {"type": "number", "description": "what's left in the opened package: a count of pack_unit pieces (1 bagel), or a fraction 0-1 when there's no pack_unit (0.25 = a quarter of the tub)"},
            "pack_unit": _S("piece name when counted, singular, e.g. bagel"),
            "pack_size": {"type": "number", "description": "pieces in a full package, e.g. 6"}}, ["name"]),
@@ -217,6 +219,7 @@ async def execute_tool(name: str, args: dict, db, source: str) -> dict | list | 
                 location_id=find_or_create_location(args.get("location"), args.get("sublocation"), db),
                 category_id=find_or_create_category(args.get("category"), db),
                 notes=args.get("notes"),
+                canned=bool(args.get("canned")),
             )
             if args.get("expiration_date"):
                 try:
@@ -257,6 +260,9 @@ async def execute_tool(name: str, args: dict, db, source: str) -> dict | list | 
                     changes.append(f"expires {item.expiration_date.isoformat()}")
                 except ValueError:
                     return "expiration_date must be YYYY-MM-DD."
+            if args.get("canned") is not None and bool(args["canned"]) != bool(item.canned):
+                item.canned = bool(args["canned"])
+                changes.append("marked as canned" if item.canned else "no longer canned")
             if any(args.get(k) is not None for k in ("open_amount", "pack_size")):
                 from routers.items import set_open_package
                 changes += set_open_package(item, args.get("open_amount"), args.get("pack_unit"), args.get("pack_size"))

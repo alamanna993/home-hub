@@ -76,7 +76,10 @@ EXTRA_TOOLS = [
     _tool("merge_locations", "Merge one location into another: its items and spots move over, then it is deleted.",
           {"from_location": _S("the location to fold away"), "into_location": _S("the location to keep")},
           ["from_location", "into_location"]),
-    _tool("list_expiring", "Food that has expired or expires soon.", {"days": _I("look-ahead in days, default 7")}),
+    _tool("list_expiring", "Food that has expired or expires soon. Canned food is included from 3 months ahead.",
+          {"days": _I("look-ahead in days for ordinary food, default 7")}),
+    _tool("list_canned", "All the canned food (cans and jars) with its best-by date and how long is left; "
+          "also says which cans have no date yet.", {}),
     _tool("set_item_photo", "Give an inventory item a photo from a link.",
           {"name": _S("item name"), "photo_url": _S("link to the photo")}, ["name", "photo_url"]),
     # --- people and categories ---
@@ -89,7 +92,7 @@ EXTRA_TOOLS = [
     _tool("today_summary", "Today at a glance: events, dinner, chores, what's expiring, what's low, the shopping list.", {}),
 ]
 EXTRA_NAMES = {t["function"]["name"] for t in EXTRA_TOOLS}
-READ_ONLY = {"list_shopping", "list_expiring", "today_summary"}
+READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary"}
 
 
 def _as_list(value) -> list[str]:
@@ -365,14 +368,28 @@ async def run(name: str, args: dict, db, source: str):
         return f"Merged {label} into {path_str(dst)} ({moved['items']} item(s) and {moved['spots']} spot(s) moved)."
 
     if name == "list_expiring":
-        horizon = date.today() + timedelta(days=int(args.get("days") or 7))
-        items = (db.query(Item).filter(Item.expiration_date.isnot(None), Item.expiration_date <= horizon,
-                                       (Item.quantity.is_(None)) | (Item.quantity > 0))
-                 .order_by(Item.expiration_date).all())
         from location_tree import path_str
-        return [{"name": i.name, "expires": i.expiration_date.isoformat(),
+        from routers.items import CANNED_WARNING_DAYS, days_left
+        days = int(args.get("days") or 7)
+        items = [i for i in db.query(Item).filter(Item.expiration_date.isnot(None),
+                                                  (Item.quantity.is_(None)) | (Item.quantity > 0))
+                 .order_by(Item.expiration_date).all()
+                 if days_left(i) <= (max(days, CANNED_WARNING_DAYS) if i.canned else days)]
+        return [{"name": i.name, "expires": i.expiration_date.isoformat(), "days_left": days_left(i),
+                 "canned": bool(i.canned),
                  "status": "expired" if i.expiration_date < date.today() else "expiring",
                  "where": path_str(i.location) if i.location else None} for i in items] or "Nothing is expiring soon."
+
+    if name == "list_canned":
+        from location_tree import path_str
+        from routers.items import days_left
+        cans = db.query(Item).filter(Item.canned.is_(True)).order_by(Item.name).all()
+        if not cans:
+            return "No items are marked as canned yet."
+        rows = [{"name": i.name, "quantity": i.quantity, "best_by": i.expiration_date.isoformat() if i.expiration_date else None,
+                 "days_left": days_left(i), "where": path_str(i.location) if i.location else None} for i in cans]
+        rows.sort(key=lambda r: (r["best_by"] is None, r["best_by"] or ""))
+        return {"cans": rows, "without_a_date": sum(1 for r in rows if not r["best_by"])}
 
     if name == "set_item_photo":
         from routers.media import localize_url

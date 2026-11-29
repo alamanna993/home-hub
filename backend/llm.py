@@ -58,7 +58,7 @@ Opened packages — "quantity" always counts whole packages (bags, tubs, boxes),
 - What's left in the opened package goes in "open_amount". If it's counted in pieces ("1 bagel left", "3 slices left"), also set "pack_unit" to the piece name, singular ("bagel"). If it's a portion ("a quarter left", "half a tub", "almost empty"), leave "pack_unit" null and set "open_amount" to the fraction 0-1 (quarter = 0.25, half = 0.5, almost empty = 0.05).
 - "pack_size" is how many pieces a full package holds, when the user says ("6-pack of bagels" -> pack_size 6, pack_unit "bagel").
 
-For food items with a mentioned expiration/use-by date, set "expires" to the ISO date (YYYY-MM-DD) resolved from today's date.
+For food items with a mentioned expiration/use-by date, set "expires" to the ISO date (YYYY-MM-DD) resolved from today's date. When only a month and year are given ("best by March 2028"), use the last day of that month (2028-03-31).
 
 Enrichment rules for add_item — fill out everything you can, the user shouldn't have to:
 - ALWAYS set "category" to the best fit — prefer the known categories above, otherwise propose a sensible new one.

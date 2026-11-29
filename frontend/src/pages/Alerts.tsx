@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
-import { getItems, Item } from '../lib/api'
+import { getCannedSuggestions, getItems, Item } from '../lib/api'
 import { Badge, Button, DataTable, EmptyState, Page, PageHeader, Panel, Skeleton, type Column } from '../components/ui'
 import { EmeraldMark } from '../components/EmeraldMark'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
+import CannedPanel from '../components/CannedPanel'
 
 // Date-only strings must not go through new Date(iso) — UTC parsing can shift them a day
 const fmtDay = (iso: string) => {
@@ -23,10 +24,18 @@ export default function Alerts() {
   const { openPanel } = useEmeraldChat()
   const [low, setLow] = useState<Item[] | null>(null)
   const [expiring, setExpiring] = useState<Item[] | null>(null)
+  const [cans, setCans] = useState<Item[] | null>(null)
+  const [suggestions, setSuggestions] = useState<Item[]>([])
 
+  const loadCans = () => {
+    getItems({ canned_only: true }).then(setCans).catch(() => setCans([]))
+    getCannedSuggestions().then(setSuggestions).catch(() => setSuggestions([]))
+  }
   useEffect(() => {
     getItems({ low_stock_only: true }).then(setLow).catch(() => setLow([]))
-    getItems({ expiring_only: true }).then(setExpiring).catch(() => setExpiring([]))
+    // Cans have their own panel, so this one is the everyday food that spoils in days
+    getItems({ expiring_only: true }).then(r => setExpiring(r.filter(i => !i.canned))).catch(() => setExpiring([]))
+    loadCans()
   }, [])
 
   const expiringCols: Column<Item>[] = [
@@ -55,12 +64,12 @@ export default function Alerts() {
     },
   ]
 
-  const loading = low === null || expiring === null
-  const clear = !loading && low!.length === 0 && expiring!.length === 0
+  const loading = low === null || expiring === null || cans === null
+  const clear = !loading && low!.length === 0 && expiring!.length === 0 && cans!.length === 0 && suggestions.length === 0
 
   return (
     <Page>
-      <PageHeader title="Alerts" description="Food that's expiring and things that need restocking."
+      <PageHeader title="Alerts" description="Food that's expiring, canned food to use up, and things that need restocking."
         actions={!clear && !loading && (
           <Button onClick={() => openPanel('Make me a shopping list of everything running low')}>
             <EmeraldMark size={16} className="text-emerald" />Shopping list from Emerald
@@ -79,6 +88,11 @@ export default function Alerts() {
             <Panel title="Expiring food" description={`${expiring!.length} item${expiring!.length === 1 ? '' : 's'}`} padded={false}>
               <DataTable columns={expiringCols} rows={expiring!} rowKey={i => i.id} initialSort={{ key: 'date', dir: 'asc' }} caption="Expiring food" />
             </Panel>
+          )}
+          {(cans!.length > 0 || suggestions.length > 0) && (
+            <CannedPanel cans={cans!} suggestions={suggestions}
+              onItem={updated => setCans(cur => cur && cur.map(c => (c.id === updated.id ? updated : c)))}
+              onReload={loadCans} />
           )}
           {low!.length > 0 && (
             <Panel title="Running low" description={`${low!.length} item${low!.length === 1 ? '' : 's'}`} padded={false}>

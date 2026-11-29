@@ -61,6 +61,8 @@ export interface Item {
   notes?: string; is_low_stock: boolean
   image_url?: string | null
   expiration_date?: string | null; is_expired?: boolean; expires_soon?: boolean
+  /** Cans and jars are warned about 3 months before their date */
+  canned?: boolean; days_left?: number | null; use_up_soon?: boolean
   /** The opened package: with pack_unit, open_amount counts pieces ("1 bagel");
    *  without it, open_amount is a fraction of the package (0.25). null = nothing open. */
   pack_size?: number | null; pack_unit?: string | null; open_amount?: number | null
@@ -75,6 +77,11 @@ export interface Stats {
 
 export const getItems = (params?: Record<string, unknown>) =>
   api.get<Item[]>('/items/', { params }).then(r => r.data)
+
+/** Items whose names look like cans and aren't marked yet: for the family to confirm */
+export const getCannedSuggestions = () => api.get<Item[]>('/items/canned-suggestions').then(r => r.data)
+export const markCanned = (ids: number[], canned = true) =>
+  api.post<{ ok: boolean; updated: number }>('/items/bulk-canned', { ids, canned }).then(r => r.data)
 
 export const getStats = () => api.get<Stats>('/items/stats').then(r => r.data)
 export const getLocations = () => api.get<Location[]>('/locations/').then(r => r.data)

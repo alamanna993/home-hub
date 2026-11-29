@@ -4,6 +4,7 @@ import { cn, utcDate } from '../lib/utils'
 import { Item, Category, Location, createItem, updateItem, createLocation, createCategory, locationOptionLabel } from '../lib/api'
 import toast from 'react-hot-toast'
 import PhotoPicker from './PhotoPicker'
+import MonthYearInput from './MonthYearInput'
 
 const NEW = '__new__'
 
@@ -18,7 +19,7 @@ interface Props {
 export default function ItemModal({ item, categories, locations, onClose, onSaved }: Props) {
   const [form, setForm] = useState({
     name: '', quantity: '', unit: '', notes: '', author: '', expiration_date: '',
-    track_stock: false, low_stock_threshold: '', location_id: '', category_id: '',
+    track_stock: false, low_stock_threshold: '', location_id: '', category_id: '', canned: false,
   })
   const [photo, setPhoto] = useState<string | null>(item?.image_url ?? null)
   const [newLoc, setNewLoc] = useState({ name: '', parent: '' })
@@ -33,6 +34,7 @@ export default function ItemModal({ item, categories, locations, onClose, onSave
         unit: item.unit ?? '', notes: item.notes ?? '', author: item.author ?? '',
         expiration_date: item.expiration_date ?? '',
         track_stock: Boolean(item.track_stock),
+        canned: Boolean(item.canned),
         low_stock_threshold: String(item.low_stock_threshold ?? ''),
         location_id: String(item.location?.id ?? ''),
         category_id: String(item.category?.id ?? ''),
@@ -90,6 +92,7 @@ export default function ItemModal({ item, categories, locations, onClose, onSave
         location_id: locationId ? parseInt(locationId) : undefined,
         category_id: categoryId ? parseInt(categoryId) : undefined,
         expiration_date: form.expiration_date || null,  // explicit null clears a saved date
+        canned: form.canned,
         image_url: photo,                               // so does null for the photo
         ...openPayload(open),
       }
@@ -181,10 +184,24 @@ export default function ItemModal({ item, categories, locations, onClose, onSave
 
         {(isFood || tracking || open.mode !== 'none' || open.unit) && <OpenPackageFields value={open} onChange={setOpen} unit={form.unit} />}
 
-        {showExpiration && (
-          <Field label="Use by" hint="Leave blank if it doesn't expire">
-            <Input type="date" value={form.expiration_date} onChange={e => set('expiration_date', e.target.value)} />
-          </Field>
+        {(isFood || form.canned) && (
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
+            <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--action))]" checked={form.canned}
+              onChange={e => setForm(f => ({ ...f, canned: e.target.checked }))} />
+            Canned or jarred
+            <span className="ml-auto text-xs text-muted">Warns 3 months before the date</span>
+          </label>
+        )}
+        {(showExpiration || form.canned) && (
+          form.canned ? (
+            <Field label="Best by" hint="As printed on the can: month and year. Leave blank if you don't know yet.">
+              <MonthYearInput value={form.expiration_date} onChange={iso => set('expiration_date', iso ?? '')} />
+            </Field>
+          ) : (
+            <Field label="Use by" hint="Leave blank if it doesn't expire">
+              <Input type="date" value={form.expiration_date} onChange={e => set('expiration_date', e.target.value)} />
+            </Field>
+          )
         )}
         {showAuthor && (
           <Field label="Author or artist">
