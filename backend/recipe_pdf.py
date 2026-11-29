@@ -186,6 +186,11 @@ def recipe_story(r, st: dict, media_dir: str, photos: bool = True) -> list:
         head += [Spacer(1, 10), pic]
         if getattr(r, "image_source", None) == "ai":
             head += [Spacer(1, 3), Paragraph("Picture drawn by Emerald", st["caption"])]
+        elif getattr(r, "image_credit_url", None):
+            from urllib.parse import urlparse
+            site = (urlparse(r.image_credit_url).hostname or "").removeprefix("www.")
+            if site:
+                head += [Spacer(1, 3), Paragraph(f"Photo: {escape(site)}", st["caption"])]
     story: list = head
 
     # Ingredients, in two balanced columns when the list is long

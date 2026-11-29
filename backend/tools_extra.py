@@ -40,6 +40,13 @@ EXTRA_TOOLS = [
            "tags": _A("tags"), "servings": _S("servings"), "notes": _S("family notes"),
            "favorite": _B("mark or unmark as a favorite"),
            "photo_url": _S("link to a photo for the recipe")}, ["title"]),
+    _tool("get_recipe_photo", "Give a saved recipe a photo: search the internet for a real photo of the dish, or draw one. "
+          "Use when someone asks for a picture/photo for a recipe, e.g. 'find a photo for the lamb stew online'. "
+          "Takes about a minute. Replaces the recipe's current photo only when replace is true.",
+          {"title": _S("recipe title or part of it"),
+           "how": _S("'find' = search the internet (default), 'draw' = Emerald draws one, "
+                     "'find_or_draw' = search, and draw one if nothing usable is found"),
+           "replace": _B("true to replace a photo the recipe already has")}, ["title"]),
     _tool("restore_recipe", "Bring back a recipe from Recently deleted (kept for 30 days).",
           {"title": _S("deleted recipe title or part of it")}, ["title"]),
     # --- shopping list ---
@@ -165,6 +172,30 @@ async def run(name: str, args: dict, db, source: str):
         rx._apply(r, data)
         db.commit()
         return f"Updated '{r.title}': {', '.join(k.replace('image_url', 'photo') for k in data)}."
+
+    if name == "get_recipe_photo":
+        import recipe_art
+        from codex_brain import CodexError
+        matches = rx.find_by_title(db, args["title"])
+        if not matches:
+            return f"No saved recipe matching '{args['title']}'."
+        if len(matches) > 1:
+            return {"multiple_matches": [m.title for m in matches]}
+        r = matches[0]
+        if r.image_url and not args.get("replace"):
+            return (f"'{r.title}' already has a photo. Ask whether to replace it, then call again with replace=true.")
+        how = {"draw": "ai", "find_or_draw": "web_then_ai"}.get((args.get("how") or "find").strip().lower(), "web")
+        try:
+            got = await recipe_art.fill(r, db, how)
+        except recipe_art.NotFound as e:
+            return f"No photo for '{r.title}': {e} Offer to draw one instead."
+        except CodexError as e:
+            return f"Couldn't get a photo for '{r.title}': {e}"
+        recipe_art.put_photo(r, got)
+        db.commit()
+        if got["source"] == "web":
+            return f"Added a photo to '{r.title}' from {recipe_art.site_of(got['credit'])} ({got['credit']})."
+        return f"Drew a picture for '{r.title}' (it's marked 'Drawn by Emerald')."
 
     if name == "restore_recipe":
         t = args["title"].strip()

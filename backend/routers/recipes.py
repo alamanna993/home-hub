@@ -141,7 +141,7 @@ def recipe_to_dict(r: Recipe, pantry: list[dict] | None = None) -> dict:
         "prep_minutes": r.prep_minutes, "cook_minutes": r.cook_minutes, "total_minutes": total or None,
         "ingredients": r.ingredients or [], "steps": r.steps or [], "tags": r.tags or [],
         "cuisine": r.cuisine, "source_url": r.source_url, "image_url": r.image_url, "notes": r.notes,
-        "image_source": r.image_source, "card_image_url": r.card_image_url,
+        "image_source": r.image_source, "image_credit_url": r.image_credit_url, "card_image_url": r.card_image_url,
         "favorite": bool(r.favorite), "created_by": r.created_by,
         "created_at": r.created_at.isoformat() if r.created_at else None,
         "updated_at": r.updated_at.isoformat() if r.updated_at else None,
@@ -200,10 +200,12 @@ def _apply(r: Recipe, data: dict):
             is_link = bool(value) and value.startswith(("http://", "https://"))
             if value == r.image_url and not is_link:
                 continue   # unchanged (the editor sends every field); keeps "drawn by Emerald" too
+            link = value if is_link else None
             if is_link:   # a link from the web becomes a photo kept on this server
                 from routers import media
                 value = media.localize_url(value, data.get("source_url") or r.source_url)
             r.image_source = None if not value else ("web" if is_link else "photo")
+            r.image_credit_url = link if value else None
         elif field == "card_image_url" and value and not value.startswith("/media/"):
             continue
         setattr(r, field, value)
@@ -244,28 +246,47 @@ def photo_job_status():
     return recipe_art.status()
 
 
-@router.post("/photos/draw-missing")
-async def draw_missing_photos(db: Session = Depends(get_db)):   # async: the job runs on this event loop
-    """Start drawing a picture for every recipe without a photo, one at a time, in the background."""
+class FillRequest(BaseModel):
+    mode: str = "web_then_ai"   # 'web' find online, 'ai' draw, 'web_then_ai' find, else draw
+
+
+@router.post("/photos/fill-missing")
+async def fill_missing_photos(data: FillRequest, db: Session = Depends(get_db)):   # async: the job runs on this loop
+    """Start finding or drawing a photo for every recipe without one, one at a time, in the background."""
     import recipe_art
-    return recipe_art.start_missing(db)
+    if data.mode not in recipe_art.MODES:
+        raise HTTPException(status_code=400, detail="mode is web, ai or web_then_ai")
+    return recipe_art.start_missing(db, data.mode)
 
 
-@router.post("/{recipe_id}/draw-photo")
-async def draw_photo(recipe_id: int, db: Session = Depends(get_db)):
-    """Have Emerald draw a picture for this recipe (replaces its current one). Takes about a minute."""
+async def _fill_one(recipe_id: int, how: str, db: Session) -> dict:
     import recipe_art
     from codex_brain import CodexError
     r = get_live(db, recipe_id)
     try:
-        path = await recipe_art.draw_for(r, db)
+        got = await recipe_art.fill(r, db, how)
+    except recipe_art.NotFound as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except CodexError as e:
-        raise HTTPException(status_code=502, detail=f"Emerald couldn't draw a picture: {e}")
+        verb = "draw a picture" if how == "ai" else "search for a photo"
+        raise HTTPException(status_code=502, detail=f"Emerald couldn't {verb}: {e}")
     db.refresh(r)
-    r.image_url, r.image_source = path, "ai"
+    recipe_art.put_photo(r, got)
     db.commit()
     db.refresh(r)
     return recipe_to_dict(r)
+
+
+@router.post("/{recipe_id}/draw-photo")
+async def draw_photo(recipe_id: int, db: Session = Depends(get_db)):
+    """Have Emerald draw a picture for this recipe (replaces its current one). About 30 seconds."""
+    return await _fill_one(recipe_id, "ai", db)
+
+
+@router.post("/{recipe_id}/find-photo")
+async def find_photo(recipe_id: int, db: Session = Depends(get_db)):
+    """Have Emerald find a photo of this dish online (replaces its current one). About a minute."""
+    return await _fill_one(recipe_id, "web", db)
 
 
 @router.post("/import")

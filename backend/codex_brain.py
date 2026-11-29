@@ -28,7 +28,9 @@ DISABLED_FEATURES = ("shell_tool", "unified_exec", "browser_use", "computer_use"
 
 # Env the MCP bridge needs to open the database (Codex doesn't pass the full environment)
 BRIDGE_ENV_VARS = ("DATABASE_URL", "SECRET_KEY", "INTERNAL_API_KEY", "PATH", "HOME",
-                   "SYSTEMROOT", "TEMP", "TMP")
+                   "SYSTEMROOT", "TEMP", "TMP",
+                   # the recipe-photo tool runs Codex itself and stores pictures
+                   "CODEX_HOME", "CODEX_BIN", "MEDIA_DIR", "TZ")
 
 _RUN_SLOTS = asyncio.Semaphore(3)  # a family can't need more parallel Codex runs than this
 
@@ -50,10 +52,10 @@ def _toml(value) -> str:
     return json.dumps(value)
 
 
-def _base_args(model: str | None, effort: str | None, workdir: str) -> list[str]:
+def _base_args(model: str | None, effort: str | None, workdir: str, web: bool = False) -> list[str]:
     args = [CODEX_BIN, "exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
             "--sandbox", "read-only", "-C", workdir, "--color", "never",
-            "-c", 'web_search="disabled"']
+            "-c", 'web_search="live"' if web else 'web_search="disabled"']
     for feature in DISABLED_FEATURES:
         args += ["--disable", feature]
     if effort:
@@ -72,7 +74,7 @@ def _bridge_args(source: str, call_log: str) -> list[str]:
         "-c", f"mcp_servers.homehub.args={_toml([os.path.join(BACKEND_DIR, 'mcp_tools.py')])}",
         "-c", f"mcp_servers.homehub.cwd={_toml(BACKEND_DIR)}",
         "-c", 'mcp_servers.homehub.default_tools_approval_mode="approve"',
-        "-c", "mcp_servers.homehub.tool_timeout_sec=60",
+        "-c", "mcp_servers.homehub.tool_timeout_sec=120",   # finding or drawing a recipe photo takes ~30-60s
         "-c", f"mcp_servers.homehub.env={{HOMEHUB_SOURCE={_toml(source)}, HOMEHUB_CALL_LOG={_toml(call_log)}{cs_env}, PYTHONPATH={_toml(BACKEND_DIR)}}}",
         "-c", f"mcp_servers.homehub.env_vars={_toml([v for v in BRIDGE_ENV_VARS if v in os.environ])}",
     ]
@@ -80,13 +82,13 @@ def _bridge_args(source: str, call_log: str) -> list[str]:
 
 async def _run(prompt: str, timeout: int, *, model: str | None, effort: str | None,
                schema: dict | None = None, source: str | None = None,
-               images: list[str] | None = None) -> str:
+               images: list[str] | None = None, web: bool = False) -> str:
     if not await is_signed_in():
         raise CodexError("Codex isn't signed in — connect it in Settings → Emerald.")
     async with _RUN_SLOTS:
         with tempfile.TemporaryDirectory(prefix="codex-") as workdir:
             out_file = os.path.join(workdir, "last.txt")
-            args = _base_args(model, effort, workdir)
+            args = _base_args(model, effort, workdir, web=web)
             if schema is not None:
                 schema_file = os.path.join(workdir, "schema.json")
                 with open(schema_file, "w", encoding="utf-8") as f:
@@ -221,6 +223,20 @@ async def codex_draw(prompt: str, *, model=None, effort=None) -> bytes:
 def is_quota_error(e: Exception) -> bool:
     """Out of picture allowance, or signed out: no point trying the next recipe."""
     return bool(re.search(r"limit|quota|429|unauthor|sign(ed)? ?in|expired|usage", str(e), re.I))
+
+
+SEARCH_TIMEOUT = 90
+
+
+async def codex_search(prompt: str, schema: dict, *, model=None, effort=None) -> dict:
+    """A run with only web search switched on (no HomeHub tools, shell or files),
+    answering in the shape of `schema`."""
+    text = await _run(prompt, SEARCH_TIMEOUT, model=model, effort=effort, schema=schema, web=True)
+    try:
+        return json.loads(text)
+    except ValueError:
+        from llm import _extract_json
+        return _extract_json(text)
 
 
 async def codex_chat(system: str, message: str, *, model=None, effort=None) -> str:

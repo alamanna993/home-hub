@@ -159,6 +159,7 @@ class Recipe(Base):
     source_url = Column(String(1000), nullable=True)
     image_url = Column(String(1000), nullable=True)
     image_source = Column(String(20), nullable=True)     # 'photo' (family's own), 'web' (from a link), 'ai' (drawn by Emerald)
+    image_credit_url = Column(String(1000), nullable=True)  # the web page a found photo came from
     card_image_url = Column(String(1000), nullable=True) # the recipe card / cookbook page it was read from
     notes = Column(Text, nullable=True)
     favorite = Column(Boolean, default=False)

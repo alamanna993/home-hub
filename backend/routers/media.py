@@ -26,6 +26,8 @@ MAX_SIDE = 1600
 THUMB_SIDE = 480
 NAME_RE = re.compile(r"^[0-9a-f]{32}(_t)?\.jpg$")
 USER_AGENT = "HomeHub/1.0 (family photo fetch; self-hosted)"
+# Many recipe sites only serve their pages to browsers
+BROWSERISH_UA = "Mozilla/5.0 (compatible; HomeHub/1.0; family recipe photos; self-hosted)"
 
 # Public photos are served with their own router so they stay outside the login check
 router = APIRouter(prefix="/media", tags=["media"])
@@ -123,8 +125,22 @@ def _is_public_host(host: str) -> bool:
 def fetch_image_bytes(url: str, referer: str | None = None) -> bytes:
     """Download an image from the public internet. Every redirect hop is checked,
     so a public link can't bounce into the router or another machine on the LAN."""
+    return _fetch_public(url, referer, accept="image/*", want="image")[0]
+
+
+PAGE_MAX_BYTES = 4 * 1024 * 1024
+
+
+def fetch_page(url: str) -> tuple[str, str]:
+    """Download a public web page (same network checks as photos); returns (html, final url)."""
+    data, final = _fetch_public(url, None, accept="text/html,application/xhtml+xml", want="page")
+    return data.decode("utf-8", "replace"), final
+
+
+def _fetch_public(url: str, referer: str | None, accept: str, want: str) -> tuple[bytes, str]:
     current = url.strip()
-    headers = {"User-Agent": USER_AGENT, "Accept": "image/*"}
+    limit = MAX_BYTES if want == "image" else PAGE_MAX_BYTES
+    headers = {"User-Agent": USER_AGENT if want == "image" else BROWSERISH_UA, "Accept": accept}
     if referer:
         headers["Referer"] = referer
     with httpx.Client(timeout=20.0, follow_redirects=False, headers=headers) as client:
@@ -143,19 +159,24 @@ def fetch_image_bytes(url: str, referer: str | None = None) -> bytes:
                         current = urljoin(current, location)
                         continue
                     if r.status_code in (401, 403, 429):
-                        raise MediaError("That site doesn't let apps download its photos.")
+                        raise MediaError("That site doesn't let apps download its photos." if want == "image"
+                                         else "That site doesn't let apps read its pages.")
                     if r.status_code >= 400:
-                        raise MediaError(f"That photo link didn't work (error {r.status_code}).")
+                        raise MediaError(f"That {'photo link' if want == 'image' else 'page'} didn't work (error {r.status_code}).")
                     ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
-                    if ctype and not ctype.startswith("image/") and ctype != "application/octet-stream":
+                    if want == "image" and ctype and not ctype.startswith("image/") and ctype != "application/octet-stream":
                         raise MediaError("That link isn't a photo.")
+                    if want == "page" and ctype and "html" not in ctype:
+                        raise MediaError("That link isn't a web page.")
                     chunks, size = [], 0
                     for chunk in r.iter_bytes():
                         size += len(chunk)
-                        if size > MAX_BYTES:
+                        if size > limit:
+                            if want == "page":
+                                break          # the head of a page is enough to find its photo
                             raise MediaError("That photo is larger than 15 MB.")
                         chunks.append(chunk)
-                    return b"".join(chunks)
+                    return b"".join(chunks), current
             except httpx.HTTPError as e:
                 raise MediaError(f"Couldn't download that photo: {e.__class__.__name__}")
     raise MediaError("That link redirects too many times.")

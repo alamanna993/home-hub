@@ -1258,7 +1258,7 @@ def _attach_dish_photo(db: Session, recipe_id: int, public_path: str) -> dict:
     if not r:
         return {"reply": "🤔 That recipe isn't in Recipes any more, so I didn't add the photo.", "action": "clarified"}
     replaced = bool(r.image_url)
-    r.image_url, r.image_source = public_path, "photo"
+    r.image_url, r.image_source, r.image_credit_url = public_path, "photo", None
     db.commit()
     card = {"id": r.id, "title": r.title, "image_url": r.image_url}
     reply = f"📷 Added your photo to **{r.title}**" + (", in place of the old picture." if replaced else ".")

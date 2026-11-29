@@ -149,6 +149,7 @@ def run_migrations():
         conn.execute(text("ALTER TABLE meal_plans ADD COLUMN IF NOT EXISTS recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL"))
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS image_source VARCHAR(20)"))
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS card_image_url VARCHAR(1000)"))
+        conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS image_credit_url VARCHAR(1000)"))
 
 
 @app.on_event("startup")

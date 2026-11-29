@@ -324,6 +324,8 @@ export interface Recipe extends RecipeDraft {
   id: number; total_minutes: number | null; favorite: boolean
   /** Where the photo came from: the family's own, a web link, or drawn by Emerald */
   image_source?: 'photo' | 'web' | 'ai' | null
+  /** The web page a found photo came from */
+  image_credit_url?: string | null
   /** The recipe card or cookbook page it was read from */
   card_image_url?: string | null
   created_by?: string; created_at?: string; updated_at?: string
@@ -347,11 +349,18 @@ export const clearRecipeCard = (id: number) =>
 /** Emerald draws a picture for the recipe (about a minute) */
 export const drawRecipePhoto = (id: number) =>
   api.post<Recipe>(`/recipes/${id}/draw-photo`, undefined, { timeout: 200_000 }).then(r => r.data)
+/** Emerald searches the internet for a photo of the dish (about a minute) */
+export const findRecipePhoto = (id: number) =>
+  api.post<Recipe>(`/recipes/${id}/find-photo`, undefined, { timeout: 200_000 }).then(r => r.data)
+/** 'web' find online, 'ai' draw, 'web_then_ai' find and draw any it can't find */
+export type PhotoMode = 'web' | 'ai' | 'web_then_ai'
 export interface PhotoJob {
-  running: boolean; total: number; done: number; failed: number
+  running: boolean; mode: PhotoMode; total: number; done: number
+  found: number; drawn: number; not_found: number; failed: number
   current: string | null; error: string | null; started_at: number | null; finished_at: number | null
 }
-export const drawMissingPhotos = () => api.post<PhotoJob>('/recipes/photos/draw-missing').then(r => r.data)
+export const fillMissingPhotos = (mode: PhotoMode) =>
+  api.post<PhotoJob>('/recipes/photos/fill-missing', { mode }).then(r => r.data)
 export const getPhotoJob = () => api.get<PhotoJob>('/recipes/photos/status').then(r => r.data)
 export const deleteRecipe = (id: number) => api.delete(`/recipes/${id}`).then(r => r.data)
 export const restoreRecipe = (id: number) => api.post<Recipe>(`/recipes/${id}/restore`).then(r => r.data)
