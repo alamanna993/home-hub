@@ -58,7 +58,11 @@ def _f(v, hi=20000.0):
 def _clean(result: dict) -> dict:
     foods = []
     for f in (result.get("foods") or [])[:30]:
-        name = str(f.get("name") or "").strip()[:200]
+        if isinstance(f, str):   # a small model sometimes lists bare names
+            f = {"name": f}
+        if not isinstance(f, dict):
+            continue
+        name =str(f.get("name") or "").strip()[:200]
         if not name:
             continue
         p, c, fat = _f(f.get("protein"), 5000), _f(f.get("carbs"), 5000), _f(f.get("fat"), 5000)
@@ -103,7 +107,7 @@ async def analyze(db, text: str, image_path: str | None) -> dict:
         if re.search(r"unauthor|sign(ed)? ?in|expired", msg, re.I):
             raise DiaryAIError("Emerald's AI account is signed out. An admin can reconnect it in Settings → Emerald.")
         raise DiaryAIError("Emerald couldn't work that one out just now. Try again, or type the food in by hand.")
-    return _clean(raw or {})
+    return _clean(raw if isinstance(raw, dict) else {})
 
 
 # ---------------------------------------------------------------------------

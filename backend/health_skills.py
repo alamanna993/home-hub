@@ -234,8 +234,15 @@ class _Person:
         return f"I need their {', '.join(gone)} for that. Ask for it{where}, then call again with it."
 
 
-def calc(db, uid: int | None, args: dict) -> str:
+NEEDS = {"bmi": ("weight", "height"), "calories": ("weight", "height", "age"), "water": ("weight",),
+         "protein": ("weight",), "time_to_goal": ("weight", "goal_weight"), "heart_rate": ("age",)}
+
+
+def calc(db, uid: int | None, args: dict, you: bool = False) -> str:
+    """The answer as text. you=False: written for the model to pass on (it may carry a note to the model).
+    you=True: shown to the person as it is, in the second person."""
     what = str(args.get("what") or "").lower().strip()
+    they, their = ("you", "your") if you else ("they", "their")
     me = _Person(db, uid, args)
 
     if what == "convert":
@@ -262,11 +269,12 @@ def calc(db, uid: int | None, args: dict) -> str:
             return m
         b = nu.bmi(me.weight, me.height)
         if me.age is not None and me.age < nu.ADULT_AGE:
-            return (f"BMI {b} (weight {me.kg(me.weight)}, height {me.cm(me.height)}). For someone under 18, BMI is "
-                    f"judged on growth charts for their age and sex, so the adult categories don't apply; a doctor or "
-                    f"school nurse can say where that falls. Don't suggest losing weight. {NOT_ADVICE}")
+            note = "" if you else " Don't suggest losing weight."
+            return (f"{'Your BMI is' if you else 'BMI'} {b} (weight {me.kg(me.weight)}, height {me.cm(me.height)}). For "
+                    f"someone under 18, BMI is judged on growth charts for age and sex, so the adult categories don't "
+                    f"apply; a doctor or school nurse can say where that falls.{note} {NOT_ADVICE}")
         lo, hi = nu.healthy_weight_kg(me.height)
-        return (f"BMI {b}, which is {nu.bmi_category(b)} (weight {me.kg(me.weight)}, height {me.cm(me.height)}). "
+        return (f"{'Your BMI is' if you else 'BMI'} {b}, which is {nu.bmi_category(b)} (weight {me.kg(me.weight)}, height {me.cm(me.height)}). "
                 f"At this height, a BMI of 18.5 to 24.9 is {me.kg(lo)} to {me.kg(hi)}. BMI doesn't tell muscle from fat, "
                 f"so it's a rough guide. {NOT_ADVICE}")
 
@@ -286,7 +294,7 @@ def calc(db, uid: int | None, args: dict) -> str:
         elif t["goal"] == "gain":
             lines.append(f"To gain about {me.kg(me.pace)} a week: {t['kcal_target']} kcal a day.")
         else:
-            lines.append(f"To stay where they are: {t['kcal_target']} kcal a day.")
+            lines.append(f"To stay where {they} are: {t['kcal_target']} kcal a day.")
         if me.goal != t["goal"]:
             lines.append("Under 18, plans are for staying healthy and growing, not losing or gaining weight.")
         if t["floored"]:
@@ -316,7 +324,7 @@ def calc(db, uid: int | None, args: dict) -> str:
             return "Under 18, the diary doesn't plan weight loss or gain; a doctor is the right person to talk to about weight goals."
         weeks = nu.weeks_to_goal(me.weight, me.goal_weight, me.pace)
         if not weeks:
-            return f"They're already at their goal weight ({me.kg(me.goal_weight)})."
+            return f"{they.capitalize()} are already at {their} goal weight ({me.kg(me.goal_weight)})."
         diff = abs(me.weight - me.goal_weight)
         months = round(weeks / 4.35, 1)
         return (f"From {me.kg(me.weight)} to {me.kg(me.goal_weight)} is {me.kg(diff)}. At {me.kg(min(max(me.pace, 0.1), 1.0))} a "
@@ -375,16 +383,20 @@ async def run(name: str, args: dict, db, uid: int | None):
 _MSG: contextvars.ContextVar[str | None] = contextvars.ContextVar("health_msg", default=None)
 _CALLS: contextvars.ContextVar[list | None] = contextvars.ContextVar("health_calls", default=None)
 
-FOOD_LOG_RE = re.compile(r"^\s*(i|we)\s+(just\s+)?(ate|had|drank)\b|\blog (my|a|the|this)\b|\bfor (breakfast|lunch|dinner|a snack)\b", re.I)
+# Only a plain "I ate / I had / I drank ..." or "log my ...": "plan tacos for dinner" is the family meal plan
+FOOD_LOG_RE = re.compile(r"^\s*(i|we)\s+(just\s+)?(ate|had|drank)\b|\blog (my|a|the|this)\b", re.I)
+NOT_FOOD_RE = re.compile(r"\b(water|weigh|weight|weigh-in|fast|fasting|meeting|appointment|call)\b", re.I)
 _PACE_RE = re.compile(r"(\d+(?:\.\d+)?|a|one|half a|half) ?(lbs?|pounds?|kgs?|kilos?)\b(?: a| per)? ?week", re.I)
-_ASK = [   # (what, pattern) for a personal question; first match wins
-    ("time_to_goal", re.compile(r"\b(how long|when will i|weeks? (until|to)|reach my goal|hit my goal)\b", re.I)),
-    ("bmi", re.compile(r"\b(bmi|body mass|healthy weight|ideal weight)\b", re.I)),
-    ("protein", re.compile(r"\bhow much protein\b|\bprotein (should|do) i\b", re.I)),
-    ("water", re.compile(r"\bhow much water\b", re.I)),
-    ("heart_rate", re.compile(r"\bheart rate\b", re.I)),
-    ("calories", re.compile(r"\b(tdee|bmr|maintenance|deficit|calories (should|do) i|how many calories (should|do|to)|"
-                            r"(eat|calories) to (lose|gain|maintain))\b", re.I)),
+_ABOUT_A_FOOD = re.compile(r"\b(in|of) (a|an|the|one|this|that|\d)\b(?! (day|week|month))|\bcalories in\b", re.I)
+_ASK = [   # (what, pattern) for a personal question about the person themselves; first match wins
+    ("time_to_goal", re.compile(r"\b(how long|when will i|how many weeks)\b.*\b(goal|goal weight|lose|gain)\b", re.I)),
+    ("bmi", re.compile(r"\b(my bmi|bmi am i|my body mass|healthy weight for me|my (ideal|healthy) weight|what'?s my bmi)\b", re.I)),
+    ("protein", re.compile(r"\bhow much protein (should|do) i\b|\bprotein (should|do) i (eat|have|need)\b", re.I)),
+    ("water", re.compile(r"\bhow much water (should|do) i\b", re.I)),
+    ("heart_rate", re.compile(r"\bmy (target |max(imum)? )?heart rate\b|\bheart rate zones?\b", re.I)),
+    ("calories", re.compile(r"\b(my tdee|my bmr|what'?s my (tdee|bmr)|my maintenance calories|"
+                            r"how many calories (should|do) i|calories (should|do) i (eat|need|have)|"
+                            r"calories to (lose|gain|maintain))\b", re.I)),
 ]
 
 
@@ -403,6 +415,37 @@ def health_called() -> bool:
     return any(n in HEALTH_NAMES for n in (_CALLS.get() or []))
 
 
+def _stem(w: str) -> str:
+    w = w.lower()
+    for suffix in ("ies", "es", "s", "ed"):
+        if w.endswith(suffix) and len(w) - len(suffix) >= 3:
+            return w[: -len(suffix)] + ("y" if suffix == "ies" else "")
+    return w
+
+
+def mentioned(food_name: str, message: str | None = None) -> bool:
+    """Whether a food a model wants to log was actually in what the person said. An 8B model once turned
+    "I had a banana" into egg salad, cherry Coke and a pepperoni pizza. True when there's no message to check."""
+    msg = _MSG.get() if message is None else message
+    if not msg:
+        return True
+    said_words = {_stem(w) for w in re.findall(r"[a-z]{3,}", msg.lower())}
+    return any(_stem(w) in said_words for w in re.findall(r"[a-z]{3,}", (food_name or "").lower()))
+
+
+def ran(name: str) -> bool:
+    return name in (_CALLS.get() or [])
+
+
+def diary_written() -> bool:
+    """Whether any diary tool that writes (food, water, weight, fasting) ran this turn."""
+    return any(n.startswith("diary_") and n not in HEALTH_NAMES and n != "diary_summary" for n in (_CALLS.get() or []))
+
+
+def food_net_applies(message: str) -> bool:
+    return bool(FOOD_LOG_RE.search(message or "")) and not NOT_FOOD_RE.search(message or "") and not diary_written()
+
+
 def said(value) -> bool:
     """Whether a number or word the model passed actually appears in what the person wrote this turn.
     True when there is no message to check against (Codex runs tools in its own process)."""
@@ -416,7 +459,10 @@ def said(value) -> bool:
 
 
 def direct_answer(db, uid: int | None, message: str) -> str | None:
-    """The health maths for a personal question the model answered without the tool, or None."""
+    """The answer, in the second person, to a personal health question the profile can answer on its own; None when
+    it isn't one, or something the maths needs is missing (then the model asks for it)."""
+    if _ABOUT_A_FOOD.search(message or "") and not re.search(r"\b(lose|gain|maintain)\b", message or "", re.I):
+        return None   # "how much protein is in a chicken breast" is about the food, not the person
     for what, rx in _ASK:
         if rx.search(message or ""):
             args = {"what": what}
@@ -432,7 +478,10 @@ def direct_answer(db, uid: int | None, message: str) -> str | None:
                 if m:
                     n = {"a": "1", "one": "1", "half a": "0.5", "half": "0.5"}.get(m.group(1).lower(), m.group(1))
                     args["pace"] = f"{n} {m.group(2)}"
-            return calc(db, uid, args)
+            me = _Person(db, uid, args)
+            if not me.has_profile or any(not getattr(me, f) for f in NEEDS.get(what, ())):
+                return None
+            return calc(db, uid, args, you=True)
     return None
 
 
@@ -449,6 +498,25 @@ def references(text: str, limit: int = 8) -> str:
         if len(rows) >= limit:
             break
     return "\n".join(rows)
+
+
+WATER_RE = re.compile(r"\b(?:drank|had|drink)\b.*?(\d+(?:\.\d+)?|a|one|two|three)\s*(oz|ounces?|ml|cups?|glass(?:es)?|liters?|litres?|l|bottles?)\s+(?:of\s+)?water\b", re.I)
+WEIGH_RE = re.compile(r"\bi\s+weigh(?:ed)?\s+(\d+(?:\.\d+)?)\s*(lbs?|pounds?|kgs?|kilos?)?\b", re.I)
+_WORDNUM = {"a": 1, "one": 1, "two": 2, "three": 3}
+
+
+def water_weight_calls(message: str) -> list[tuple[str, dict]]:
+    """Diary tool calls for 'I drank 16 oz of water' / 'I weigh 154 lb' that a local model left undone."""
+    out = []
+    m = WATER_RE.search(message or "")
+    if m:
+        n = _WORDNUM.get(m.group(1).lower(), None) or float(m.group(1))
+        out.append(("diary_log_water", {"amount": n, "unit": m.group(2).lower()}))
+    m = WEIGH_RE.search(message or "")
+    if m:
+        unit = (m.group(2) or "").lower()
+        out.append(("diary_log_weight", {"weight": float(m.group(1)), **({"unit": "kg" if unit.startswith("k") else "lb"} if unit else {})}))
+    return out
 
 
 def plain_question(message: str) -> bool:

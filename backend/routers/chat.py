@@ -324,7 +324,7 @@ CANNED_WORD_RE = re.compile(r"\b(canned|tinned|cans? of|tins? of)\b", re.I)
 # the tool agent: the quick parser knows nothing about them. ("can" alone is also a verb, so only these forms.)
 DIARY_RE = re.compile(
     r"\b(calories|kcal|macros|my (food )?diary|food diary|water intake|how am i doing|my weight|fasting|intermittent fast"
-    r"|bmi|bmr|tdee|maintenance calories|calorie deficit|goal weight|ideal weight|healthy weight|body mass|protein"
+    r"|bmi|bmr|tdee|maintenance calories|calorie deficit|goal weight|ideal weight|healthy weight|body mass|how much protein|protein a day"
     r"|heart rate|(lose|gain|losing|gaining) \d+(\.\d+)? ?(lbs?|pounds?|kgs?|kilos?)|how much water)\b"
     r"|^\s*(i|we)\s+(just\s+)?(ate|had|drank|weigh(ed)?|am fasting)\b|\blog (my|a|the) (food|water|weight|breakfast|lunch|dinner|snack)\b", re.I)
 DIARY_PHOTO_RE = re.compile(r"\b(log|ate|eating|eat|had|breakfast|lunch|dinner|snack|calories|kcal|macros|diary)\b", re.I)

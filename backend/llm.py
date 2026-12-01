@@ -172,7 +172,7 @@ def _extract_json(text: str) -> dict:
 OLLAMA_CTX = 16384
 
 
-async def _parse_ollama(user_message: str, host: str, model: str, system_prompt: str) -> dict:
+async def _parse_ollama(user_message: str, host: str, model: str, system_prompt: str, fmt: dict | str = "json") -> dict:
     # Long shopping/book lists mean many JSON actions: allow time and tokens for all of them
     async with httpx.AsyncClient(timeout=120.0) as client:
         r = await client.post(
@@ -185,7 +185,7 @@ async def _parse_ollama(user_message: str, host: str, model: str, system_prompt:
                 ],
                 "stream": False,
                 "think": False,   # qwen3 reasoning blocks burn ~4x the tokens for no gain here
-                "format": "json",
+                "format": fmt,   # a JSON schema makes Ollama constrain the output to it
                 "options": {"num_predict": 4096, "num_ctx": OLLAMA_CTX},
             },
         )
@@ -425,6 +425,9 @@ async def structured_json(db, system: str, message: str, schema: dict) -> dict:
             from codex_brain import codex_parse
             return await codex_parse(system, message, schema, **codex_options(db))
         prompt = system + "\n\nRespond ONLY with valid JSON matching this schema:\n" + json.dumps(schema)
+        if provider == "ollama":   # Ollama can enforce the schema itself; small models break JSON without it
+            host = _db_setting(db, "ollama_host", env_settings.ollama_host)
+            return await _parse_ollama(message, host, provider_model(provider, db), prompt, fmt=schema)
         return await _parse_with(provider, db, message, prompt)
     return await with_fallback(db, run)
 

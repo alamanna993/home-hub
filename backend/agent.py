@@ -736,8 +736,10 @@ async def _local_with_net(provider: str, messages: list, model: str, db, source:
     they logged a meal without calling the tool, or answer a health question from memory. Then the code does it."""
     import diary_chat
     import health_skills
-    from models import FoodEntry
+    from models import DiaryProfile, FoodEntry
     uid = diary_chat.current_uid()
+    if uid and not db.query(DiaryProfile).filter(DiaryProfile.user_id == uid).first():
+        uid = None   # no diary: nothing to log to and no body numbers to calculate with, so no safety net
     health_skills.begin_turn(user_message)
     if uid and health_skills.plain_question(user_message):
         # "what's my BMI", "how long until my goal weight": an 8B model may call the tool and still misquote it,
@@ -754,10 +756,15 @@ async def _local_with_net(provider: str, messages: list, model: str, db, source:
         reply = await _agent_ollama(messages, host, model, db, source)
     if not uid:
         return reply
-    if health_skills.FOOD_LOG_RE.search(user_message) and db.query(FoodEntry).filter(FoodEntry.user_id == uid).count() == before:
+    if health_skills.food_net_applies(user_message) and db.query(FoodEntry).filter(FoodEntry.user_id == uid).count() == before:
         logged = await diary_chat.log_text(db, uid, user_message)
         if logged:
             return logged
+    pending = [(n, a) for n, a in health_skills.water_weight_calls(user_message) if not health_skills.ran(n)]
+    if pending:   # "I drank 16 oz of water and I weigh 154 lb" with only one (or neither) logged
+        model_logged = health_skills.diary_written()   # its reply is about what it did log, so keep it
+        done = [str(await diary_chat.run(name, args, db)) for name, args in pending]
+        return f"{reply or ''}\n{' '.join(done)}".strip() if model_logged else " ".join(done)
     if not health_skills.health_called():
         direct = health_skills.direct_answer(db, uid, user_message)
         if direct:

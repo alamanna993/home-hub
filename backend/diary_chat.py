@@ -137,6 +137,23 @@ def _day(text, today=None) -> date:
         return today or date.today()
 
 
+TIME_WORDS = re.compile(r"yesterday|last night|\bago\b|\b(mon|tues|wednes|thurs|fri|satur|sun)day\b|\d{1,2}[/-]\d{1,2}|"
+                        r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d", re.I)
+
+
+def _day_arg(text, today: date) -> date:
+    """The day a model asked to log on. Small local models fill in dates from their training years (2022!), so a
+    date more than a month back is ignored, and on a local model so is any date the person didn't mention."""
+    import health_skills
+    d = _day(text, today)
+    if not (today - timedelta(days=31) <= d <= today + timedelta(days=1)):
+        return today
+    msg = health_skills._MSG.get()
+    if msg and d != today and not TIME_WORDS.search(msg):
+        return today
+    return d
+
+
 def _meal_for(text, now=None) -> str:
     if text and text.lower() in nu.MEALS:
         return text.lower()
@@ -163,10 +180,10 @@ def _left_line(db, uid: int, day: date) -> str:
 
 
 async def run(name: str, args: dict, db) -> str | dict:
+    import health_skills
     uid = current_uid()
+    health_skills.note_call(name)   # what ran this turn, for the local-model safety net in agent.py
     if name in HEALTH_NAMES:   # health maths and food values: personal only with a known person, "what if" for anyone
-        import health_skills
-        health_skills.note_call(name)
         return await health_skills.run(name, args, db, uid)
     if not uid:
         return NEED_YOU
@@ -179,21 +196,42 @@ async def run(name: str, args: dict, db) -> str | dict:
         foods = args.get("foods") or []
         if not isinstance(foods, list) or not foods:
             return "Missing required argument: foods"
-        day = _day(args.get("day"), today)
+        day = _day_arg(args.get("day"), today)
         if day > today + timedelta(days=1):
             return "That date is in the future."
         meal = _meal_for(args.get("meal"))
+        msg = health_skills._MSG.get()
+        if msg:   # a local model: its own calorie guesses run low, so take the numbers from the meal estimator
+            import diary_ai
+            try:
+                draft = await diary_ai.analyze(db, msg, None)
+                # only the foods in THIS call ("eggs for breakfast and pizza for dinner" arrives as two calls)
+                asked = " ".join(str(f.get("name") or "") for f in foods if isinstance(f, dict))
+                better = [{"name": f["name"], "amount": f["amount"], "kcal": f["kcal"], "protein_g": f["protein"],
+                           "carbs_g": f["carbs"], "fat_g": f["fat"]} for f in draft["foods"]
+                          if f["kcal"] > 0 and health_skills.mentioned(f["name"], asked)]
+                if draft["is_food"] and better:
+                    unmatched = [f for f in foods if isinstance(f, dict)
+                                 and not any(health_skills.mentioned(b["name"], str(f.get("name") or "")) for b in better)]
+                    foods = better + unmatched
+            except diary_ai.DiaryAIError:
+                pass
         rows = []
+        skipped = []
         for f in foods[:30]:
             fname = str(f.get("name") or "").strip()[:200]
             if not fname:
+                continue
+            if not health_skills.mentioned(fname):   # on a local model: only what the person actually said
+                skipped.append(fname)
                 continue
             pr, ca, fa = _num(f.get("protein_g"), 5000), _num(f.get("carbs_g"), 5000), _num(f.get("fat_g"), 5000)
             kcal = nu.reconcile_kcal(fname, _num(f.get("kcal"), 5000), pr, ca, fa)
             rows.append(FoodEntry(user_id=uid, day=day, meal=meal, name=fname, amount=(str(f.get("amount") or "").strip()[:100] or None),
                                   kcal=kcal, protein=pr, carbs=ca, fat=fa, source="ai"))
         if not rows:
-            return "Nothing to log: no food names given."
+            return ("Nothing logged: " + ", ".join(skipped) + " isn't in what they said. Log only the foods they named."
+                    if skipped else "Nothing to log: no food names given.")
         db.add_all(rows)
         db.commit()
         total = round(sum(r.kcal for r in rows))
@@ -202,7 +240,7 @@ async def run(name: str, args: dict, db) -> str | dict:
 
     if name == "diary_remove_food":
         word = (args.get("name") or "").strip()
-        day = _day(args.get("day"), today)
+        day = _day_arg(args.get("day"), today)
         row = (db.query(FoodEntry).filter(FoodEntry.user_id == uid, FoodEntry.day == day, FoodEntry.name.ilike(f"%{word}%"))
                .order_by(FoodEntry.id.desc()).first())
         if not word or not row:
@@ -220,7 +258,7 @@ async def run(name: str, args: dict, db) -> str | dict:
         ml = round(float(args.get("amount") or 0) * per)
         if not (1 <= ml <= 3000):
             return "That amount of water doesn't look right."
-        day = _day(args.get("day"), today)
+        day = _day_arg(args.get("day"), today)
         db.add(WaterEntry(user_id=uid, day=day, ml=ml))
         db.commit()
         total = sum(w.ml for w in db.query(WaterEntry).filter(WaterEntry.user_id == uid, WaterEntry.day == day).all())
@@ -234,7 +272,7 @@ async def run(name: str, args: dict, db) -> str | dict:
         kg = w / 2.2046226 if unit in ("lb", "lbs", "pound", "pounds") else w
         if not (15 <= kg <= 400):
             return "That weight doesn't look right."
-        day = _day(args.get("day"), today)
+        day = _day_arg(args.get("day"), today)
         row = db.query(WeightEntry).filter(WeightEntry.user_id == uid, WeightEntry.day == day).first()
         if row:
             row.kg = round(kg, 2)
@@ -365,13 +403,15 @@ async def log_text(db, uid: int, message: str) -> str | None:
         draft = await diary_ai.analyze(db, message, None)
     except diary_ai.DiaryAIError:
         return None
-    if not draft["is_food"]:
+    import health_skills
+    foods = [f for f in draft["foods"] if f["kcal"] > 0 and health_skills.mentioned(f["name"], message)]   # never what it made up
+    if not draft["is_food"] or not foods:
         return None
     m = MEAL_WORD.search(message or "")
     meal = _meal_for(m.group(1) if m else None)
     today = date.today()
     rows = [FoodEntry(user_id=uid, day=today, meal=meal, name=f["name"], amount=f["amount"] or None, kcal=f["kcal"], protein=f["protein"],
-                      carbs=f["carbs"], fat=f["fat"], fiber=f["fiber"], sugar=f["sugar"], source="ai") for f in draft["foods"]]
+                      carbs=f["carbs"], fat=f["fat"], fiber=f["fiber"], sugar=f["sugar"], source="ai") for f in foods]
     db.add_all(rows)
     db.commit()
     total = round(sum(r.kcal for r in rows))
