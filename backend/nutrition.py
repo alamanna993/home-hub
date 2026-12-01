@@ -177,3 +177,66 @@ def streaks(logged_days: set, today: date) -> dict:
         best = max(best, run)
         prev = d
     return {"current": cur, "best": best}
+
+
+# ---------------------------------------------------------------------------
+# Health numbers Emerald quotes. Worked out here, never by the language model, so a small local
+# model gives the same answers as the main one.
+LB = 2.2046226
+ALCOHOL = ("beer", "wine", "vodka", "whisk", "rum", "gin", "tequila", "cocktail", "margarita", "seltzer", "cider",
+           "sake", "liquor", "bourbon", "brandy", "champagne", "prosecco", "mimosa", "sangria")
+
+
+def bmi(weight_kg: float, height_cm: float) -> float:
+    m = height_cm / 100
+    return round(weight_kg / (m * m), 1)
+
+
+def bmi_category(value: float) -> str:
+    """Adult categories only (WHO). Children and teens are judged on age charts, not these cut-offs."""
+    return ("underweight" if value < 18.5 else "in the healthy range" if value < 25
+            else "overweight" if value < 30 else "in the obese range")
+
+
+def healthy_weight_kg(height_cm: float) -> tuple[float, float]:
+    """The adult weight range that gives a BMI of 18.5 to 24.9 at this height."""
+    m = height_cm / 100
+    return round(18.5 * m * m, 1), round(24.9 * m * m, 1)
+
+
+def protein_range_g(weight_kg: float, activity: str | None) -> tuple[int, int]:
+    """Grams a day: 0.8 g/kg is the baseline; active people and anyone losing weight do well nearer 1.2-1.6."""
+    hi = 1.6 if activity in ("active", "very") else 1.2
+    return int(round(weight_kg * 0.8)), int(round(weight_kg * hi))
+
+
+def weeks_to_goal(weight_kg: float, goal_kg: float, pace_kg_week: float) -> float | None:
+    pace = min(max(float(pace_kg_week or 0.5), 0.1), 1.0)
+    if abs(weight_kg - goal_kg) < 0.1:
+        return 0.0
+    return round(abs(weight_kg - goal_kg) / pace, 1)
+
+
+def heart_rate_zones(age: int) -> dict:
+    mx = 220 - age
+    return {"max": mx, "moderate": (round(mx * 0.5), round(mx * 0.7)), "vigorous": (round(mx * 0.7), round(mx * 0.85))}
+
+
+def macro_kcal(protein: float, carbs: float, fat: float) -> float:
+    return round((protein or 0) * 4 + (carbs or 0) * 4 + (fat or 0) * 9, 1)
+
+
+def reconcile_kcal(name: str, kcal: float, protein: float, carbs: float, fat: float) -> float:
+    """A model's calorie figure checked against its own macros (4/4/9 kcal per gram). When they disagree by more
+    than a third, the macros win: small models slip on one number more often than on three. Drinks with alcohol
+    keep their figure, since alcohol has calories the macros don't show."""
+    m = macro_kcal(protein, carbs, fat)
+    if m <= 0:
+        return kcal
+    if kcal <= 0:
+        return round(m)
+    if max(kcal, m) < 50 or any(w in (name or "").lower() for w in ALCOHOL):   # black coffee, a pickle: rounding noise
+        return kcal
+    if abs(kcal - m) / max(kcal, m) > 0.35:
+        return round(m)
+    return kcal

@@ -94,7 +94,8 @@ EXTRA_TOOLS = [
 ]
 EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS
 EXTRA_NAMES = {t["function"]["name"] for t in EXTRA_TOOLS}
-READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary", "diary_summary"}
+READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary", "diary_summary",
+             "diary_health_calc", "diary_food_lookup"}
 
 
 def _as_list(value) -> list[str]:

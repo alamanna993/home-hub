@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 from models import DiaryProfile, FastingSession, FoodEntry, User, WaterEntry, WeightEntry
 import nutrition as nu
+from health_skills import HEALTH_NAMES, HEALTH_TOOLS
 
 # ---------------------------------------------------------------------------
 # Who is this chat message from?
@@ -123,7 +124,7 @@ DIARY_TOOLS = [
           {"action": _S("start|stop|status"), "plan": _S("12:12|14:10|16:8|18:6|20:4|24:0 (start only)"),
            "hours": _N("custom length in hours (start only)"), "started_hours_ago": _N("when the last meal was, hours ago (start only)")},
           ["action"]),
-]
+] + HEALTH_TOOLS
 DIARY_NAMES = {t["function"]["name"] for t in DIARY_TOOLS}
 NEED_YOU = ("I can only use a personal food diary when I know exactly who you are. In HomeHub on the web, I do. On Telegram, "
             "link your private chat first: Food diary → Goals and settings → Telegram.")
@@ -163,6 +164,10 @@ def _left_line(db, uid: int, day: date) -> str:
 
 async def run(name: str, args: dict, db) -> str | dict:
     uid = current_uid()
+    if name in HEALTH_NAMES:   # health maths and food values: personal only with a known person, "what if" for anyone
+        import health_skills
+        health_skills.note_call(name)
+        return await health_skills.run(name, args, db, uid)
     if not uid:
         return NEED_YOU
     p = db.query(DiaryProfile).filter(DiaryProfile.user_id == uid).first()
@@ -184,7 +189,7 @@ async def run(name: str, args: dict, db) -> str | dict:
             if not fname:
                 continue
             pr, ca, fa = _num(f.get("protein_g"), 5000), _num(f.get("carbs_g"), 5000), _num(f.get("fat_g"), 5000)
-            kcal = _num(f.get("kcal")) or round(pr * 4 + ca * 4 + fa * 9)
+            kcal = nu.reconcile_kcal(fname, _num(f.get("kcal"), 5000), pr, ca, fa)
             rows.append(FoodEntry(user_id=uid, day=day, meal=meal, name=fname, amount=(str(f.get("amount") or "").strip()[:100] or None),
                                   kcal=kcal, protein=pr, carbs=ca, fat=fa, source="ai"))
         if not rows:
@@ -347,6 +352,32 @@ def weekly_recap(db, p: DiaryProfile, today: date) -> str:
 
 
 MEAL_WORD = re.compile(r"\b(breakfast|lunch|dinner|snack)\b", re.I)
+
+
+async def log_text(db, uid: int, message: str) -> str | None:
+    """'I had two eggs and toast': estimate it with the structured meal schema and log it. Used when a small local
+    model said it logged food but never called the tool. None when it isn't food or can't be worked out."""
+    import diary_ai
+    p = db.query(DiaryProfile).filter(DiaryProfile.user_id == uid).first()
+    if not p:
+        return None
+    try:
+        draft = await diary_ai.analyze(db, message, None)
+    except diary_ai.DiaryAIError:
+        return None
+    if not draft["is_food"]:
+        return None
+    m = MEAL_WORD.search(message or "")
+    meal = _meal_for(m.group(1) if m else None)
+    today = date.today()
+    rows = [FoodEntry(user_id=uid, day=today, meal=meal, name=f["name"], amount=f["amount"] or None, kcal=f["kcal"], protein=f["protein"],
+                      carbs=f["carbs"], fat=f["fat"], fiber=f["fiber"], sugar=f["sugar"], source="ai") for f in draft["foods"]]
+    db.add_all(rows)
+    db.commit()
+    total = round(sum(r.kcal for r in rows))
+    lines = "\n".join(f"• {r.name}{f' ({r.amount})' if r.amount else ''}: {round(r.kcal)} kcal" for r in rows)
+    return (f"🍽️ Logged to {meal}, about {total} kcal (an estimate):\n{lines}\n"
+            f"Today: {_left_line(db, uid, today)}.\nTap Undo if that's wrong, or fix any entry in the Food diary.")
 
 
 async def log_photo(db, uid: int, disk_path: str, public_path: str, message: str) -> str | None:

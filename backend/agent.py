@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 
 import httpx
 from database import settings as env_settings
-from llm import _db_setting
+from llm import OLLAMA_CTX, _db_setting
 from tools_extra import EXTRA_NAMES, EXTRA_TOOLS, run as run_extra
 
 logger = logging.getLogger("homehub-agent")
@@ -31,8 +31,12 @@ what you did plainly; every change can be undone from the chat, so act rather th
 request is clear.
 Use ISO format for dates (YYYY-MM-DD) and datetimes (YYYY-MM-DDTHH:MM:SS).
 Each person also has a PRIVATE food diary (diary_* tools): when someone says what they ate or drank, their water, their
-weight, a fast, or asks how they are doing, use those tools for them alone and never mention anyone else's diary. Estimate
-calories and macros yourself when logging, say they are estimates, and give the day's total.
+weight, a fast, or asks how they are doing, use those tools for them alone and never mention anyone else's diary.
+When logging, check foods you aren't sure of with diary_food_lookup and scale to the amount eaten; say the numbers are
+estimates and give the day's total. For ANY health number (BMI, calories to maintain/lose/gain, protein, water, time to a
+goal weight, heart rate zones, unit conversions) call diary_health_calc and pass on its answer; never work it out yourself.
+Be kind and never judge food or bodies. Don't encourage eating under 1200 kcal, crash diets, or weight loss for children
+and teens; suggest a doctor for medical questions. Health numbers are estimates, not medical advice.
 If nothing needs changing, just answer from the household snapshot below.
 
 Household snapshot:
@@ -649,11 +653,12 @@ def _text_tool_call(content: str) -> dict | None:
 
 
 async def _agent_ollama(messages: list, host: str, model: str, db, source: str) -> str | None:
+    seen: set[str] = set()
     async with httpx.AsyncClient(timeout=90.0) as client:
         for _ in range(MAX_TURNS):
             r = await client.post(f"{host}/api/chat", json={
                 "model": model, "messages": messages, "tools": TOOLS, "stream": False,
-                "think": False,
+                "think": False, "options": {"num_ctx": OLLAMA_CTX},
             })
             r.raise_for_status()
             msg = r.json()["message"]
@@ -673,7 +678,12 @@ async def _agent_ollama(messages: list, host: str, model: str, db, source: str) 
                         args = json.loads(args)
                     except ValueError:
                         args = {}
-                result = await execute_tool(fn.get("name", ""), args, db, source)
+                key = json.dumps([fn.get("name", ""), args], sort_keys=True, default=str)
+                if key in seen:   # small models sometimes repeat a call; never log the same meal twice
+                    result = "Already done: the result is above. Don't call it again; answer the person now."
+                else:
+                    seen.add(key)
+                    result = await execute_tool(fn.get("name", ""), args, db, source)
                 messages.append({"role": "tool", "tool_name": fn.get("name", ""), "content": json.dumps(result, default=str)})
     return None
 
@@ -721,6 +731,40 @@ async def _agent_claude(system: str, messages: list, api_key: str, model: str, d
     return None
 
 
+async def _local_with_net(provider: str, messages: list, model: str, db, source: str, user_message: str) -> str | None:
+    """A local model's turn, with a check afterwards for the diary and health skills: small models sometimes say
+    they logged a meal without calling the tool, or answer a health question from memory. Then the code does it."""
+    import diary_chat
+    import health_skills
+    from models import FoodEntry
+    uid = diary_chat.current_uid()
+    health_skills.begin_turn(user_message)
+    if uid and health_skills.plain_question(user_message):
+        # "what's my BMI", "how long until my goal weight": an 8B model may call the tool and still misquote it,
+        # so a plain personal question is answered by the code itself
+        direct = health_skills.direct_answer(db, uid, user_message)
+        if direct:
+            return direct
+    before =db.query(FoodEntry).filter(FoodEntry.user_id == uid).count() if uid else 0
+    if provider == "lmstudio":
+        host = _db_setting(db, "lmstudio_host", env_settings.lmstudio_host)
+        reply = await _agent_openai(messages, "lm-studio", model, db, source, base_url=f"{host}/v1")
+    else:
+        host = _db_setting(db, "ollama_host", env_settings.ollama_host)
+        reply = await _agent_ollama(messages, host, model, db, source)
+    if not uid:
+        return reply
+    if health_skills.FOOD_LOG_RE.search(user_message) and db.query(FoodEntry).filter(FoodEntry.user_id == uid).count() == before:
+        logged = await diary_chat.log_text(db, uid, user_message)
+        if logged:
+            return logged
+    if not health_skills.health_called():
+        direct = health_skills.direct_answer(db, uid, user_message)
+        if direct:
+            return direct
+    return reply
+
+
 async def _agent_with(provider: str, user_message: str, db, source: str, system: str) -> str | None:
     from llm import provider_model, codex_options
     if provider == "codex":
@@ -736,11 +780,7 @@ async def _agent_with(provider: str, user_message: str, db, source: str, system:
     if provider == "openai":
         api_key = _db_setting(db, "openai_api_key", env_settings.openai_api_key)
         return await _agent_openai(messages, api_key, model, db, source)
-    if provider == "lmstudio":
-        host = _db_setting(db, "lmstudio_host", env_settings.lmstudio_host)
-        return await _agent_openai(messages, "lm-studio", model, db, source, base_url=f"{host}/v1")
-    host = _db_setting(db, "ollama_host", env_settings.ollama_host)
-    return await _agent_ollama(messages, host, model, db, source)
+    return await _local_with_net(provider, messages, model, db, source, user_message)
 
 
 async def run_agent(user_message: str, db=None, source: str = "chat", context: str = "",

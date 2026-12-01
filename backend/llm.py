@@ -167,6 +167,11 @@ def _extract_json(text: str) -> dict:
     return json.loads(text.strip())
 
 
+# Ollama's default context is 4096 tokens and it silently cuts longer prompts from the front. Emerald's
+# tool list alone is ~6000 tokens, so without this a local model never saw its instructions or tool results.
+OLLAMA_CTX = 16384
+
+
 async def _parse_ollama(user_message: str, host: str, model: str, system_prompt: str) -> dict:
     # Long shopping/book lists mean many JSON actions: allow time and tokens for all of them
     async with httpx.AsyncClient(timeout=120.0) as client:
@@ -181,7 +186,7 @@ async def _parse_ollama(user_message: str, host: str, model: str, system_prompt:
                 "stream": False,
                 "think": False,   # qwen3 reasoning blocks burn ~4x the tokens for no gain here
                 "format": "json",
-                "options": {"num_predict": 4096},
+                "options": {"num_predict": 4096, "num_ctx": OLLAMA_CTX},
             },
         )
         r.raise_for_status()
@@ -466,7 +471,8 @@ async def _chat_with(provider: str, db, messages: list[dict]) -> str:
         return r.choices[0].message.content
     host = _db_setting(db, "ollama_host", env_settings.ollama_host)
     async with httpx.AsyncClient(timeout=60.0) as client:
-        r = await client.post(f"{host}/api/chat", json={"model": model, "messages": messages, "stream": False, "think": False})
+        r = await client.post(f"{host}/api/chat", json={"model": model, "messages": messages, "stream": False, "think": False,
+                                                             "options": {"num_ctx": OLLAMA_CTX}})
         r.raise_for_status()
         return r.json()["message"]["content"]
 

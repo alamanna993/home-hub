@@ -5,6 +5,7 @@ import re
 
 import httpx
 
+import nutrition as nu
 from codex_brain import codex_vision
 from llm import brain_chain, codex_options, structured_json, _set_brain
 
@@ -61,9 +62,7 @@ def _clean(result: dict) -> dict:
         if not name:
             continue
         p, c, fat = _f(f.get("protein"), 5000), _f(f.get("carbs"), 5000), _f(f.get("fat"), 5000)
-        kcal = _f(f.get("kcal"))
-        if kcal <= 0 and (p or c or fat):
-            kcal = round(p * 4 + c * 4 + fat * 9)
+        kcal = nu.reconcile_kcal(name, _f(f.get("kcal"), 5000), p, c, fat)
         fiber, sugar = f.get("fiber"), f.get("sugar")
         foods.append({"name": name, "amount": str(f.get("amount") or "").strip()[:100], "kcal": kcal, "protein": p,
                       "carbs": c, "fat": fat, "fiber": None if fiber is None else _f(fiber, 5000),
@@ -88,7 +87,12 @@ async def analyze(db, text: str, image_path: str | None) -> dict:
             raw = await codex_vision(MEAL_SYSTEM, text or "Estimate this meal.", image_path, MEAL_SCHEMA, **codex_options(db))
             _set_brain("codex", db, fallback=False)
         else:
-            raw = await structured_json(db, MEAL_SYSTEM, text, MEAL_SCHEMA)
+            import health_skills
+            refs = health_skills.references(text)
+            # Reference numbers for the foods named keep a small local model's estimate honest
+            system = MEAL_SYSTEM + ("\nReference values (USDA) for foods mentioned; scale them to the portions eaten and "
+                                    "add cooking fat:\n" + refs if refs else "")
+            raw = await structured_json(db, system, text, MEAL_SCHEMA)
     except DiaryAIError:
         raise
     except Exception as e:  # noqa: BLE001 — codex and provider errors come in several types
