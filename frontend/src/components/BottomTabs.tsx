@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom'
-import { Home, CookingPot, CalendarDays, Menu as MoreIcon, type LucideIcon } from 'lucide-react'
+import { Apple, Home, CookingPot, CalendarDays, Menu as MoreIcon, type LucideIcon } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { tabFor, type TabId } from './nav'
 import { EmeraldMark } from './EmeraldMark'
@@ -13,10 +13,11 @@ const LEFT: Tab[] = [
 ]
 const RIGHT: Tab[] = [
   { id: 'plan', to: '/calendar', label: 'Plan', icon: CalendarDays },
+  { id: 'diary', to: '/diary', label: 'Diary', icon: Apple },
   { id: 'more', to: '/more', label: 'More', icon: MoreIcon },
 ]
 
-/** Phone navigation: Today · Kitchen · Emerald · Plan · More. Hidden from tablet width up. */
+/** Phone navigation: Today · Kitchen · Emerald · Plan · Diary · More. Hidden from tablet width up. */
 export default function BottomTabs() {
   const { pathname } = useLocation()
   const current = tabFor(pathname)
@@ -32,7 +33,7 @@ export default function BottomTabs() {
         current === t.id ? 'text-action' : 'text-muted',
       )}
     >
-      <span className={cn('flex h-8 w-14 items-center justify-center rounded-full transition-colors', current === t.id && 'bg-action/[0.12]')}>
+      <span className={cn('flex h-8 w-12 items-center justify-center rounded-full transition-colors', current === t.id && 'bg-action/[0.12]')}>
         <t.icon size={22} aria-hidden strokeWidth={current === t.id ? 2.25 : 1.75} />
       </span>
       {t.label}

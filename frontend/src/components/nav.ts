@@ -37,7 +37,7 @@ export const NAV_GROUPS: NavGroup[] = [
 
 export const DISPLAY_ITEM: NavItem = { to: '/display', label: 'Kitchen display', icon: Tv }
 
-export type TabId = 'today' | 'kitchen' | 'plan' | 'more'
+export type TabId = 'today' | 'kitchen' | 'plan' | 'diary' | 'more'
 
 const root = (pathname: string) => '/' + (pathname.split('/')[1] ?? '')
 const inGroup = (items: NavItem[], pathname: string) => items.some(i => i.to === root(pathname))
@@ -47,6 +47,7 @@ export function tabFor(pathname: string): TabId {
   if (pathname === '/') return 'today'
   if (inGroup(KITCHEN, pathname)) return 'kitchen'
   if (inGroup(PLAN, pathname)) return 'plan'
+  if (inGroup(DIARY, pathname)) return 'diary'
   return 'more'
 }
 
