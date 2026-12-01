@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronRight, LogOut, Monitor, Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { Page, PageHeader } from '../components/ui'
-import { HOUSEHOLD, DISPLAY_ITEM } from '../components/nav'
+import { DIARY, HOUSEHOLD, DISPLAY_ITEM } from '../components/nav'
 import { useAuth } from '../hooks/useAuth'
 import { useTheme, type ThemePref } from '../hooks/useTheme'
 import { cn } from '../lib/utils'
@@ -17,7 +17,7 @@ export default function More() {
   const { username, isAdmin, logout } = useAuth()
   const { pref, setPref } = useTheme()
   const navigate = useNavigate()
-  const rows = [...HOUSEHOLD, DISPLAY_ITEM, ...(isAdmin ? [{ to: '/settings', label: 'Settings', icon: SettingsIcon }] : [])]
+  const rows = [...DIARY, ...HOUSEHOLD, DISPLAY_ITEM, ...(isAdmin ? [{ to: '/settings', label: 'Settings', icon: SettingsIcon }] : [])]
 
   return (
     <Page className="max-w-xl">

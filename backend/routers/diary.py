@@ -1,0 +1,436 @@
+"""Food diary: what each person eats and drinks, their weight, and their targets.
+
+Private to each person: every query is filtered by the signed-in user, never by anyone else's id,
+and the bot's API key (which acts as admin) is refused outright."""
+from datetime import date, timedelta
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+import nutrition as nu
+from auth import get_current_user
+from database import get_db
+from models import DiaryProfile, FoodEntry, User, WaterEntry, WeightEntry
+
+
+def diary_user(user: User = Depends(get_current_user)) -> User:
+    if getattr(user, "via_key", False):
+        raise HTTPException(status_code=403, detail="The food diary is private to each person")
+    return user
+
+
+router = APIRouter(prefix="/diary", tags=["diary"], dependencies=[Depends(diary_user)])
+
+SEXES = ("male", "female", "other")
+UNITS = ("metric", "us")
+
+
+def _today() -> date:
+    return date.today()
+
+
+def _check_day(d: date) -> date:
+    if d > _today() + timedelta(days=2):
+        raise HTTPException(status_code=400, detail="That date is in the future")
+    if d < date(2000, 1, 1):
+        raise HTTPException(status_code=400, detail="That date is too far back")
+    return d
+
+
+# ---------------------------------------------------------------------------
+# Profile and targets
+class ProfileIn(BaseModel):
+    units: Optional[str] = None
+    sex: Optional[str] = None
+    birth_year: Optional[int] = None
+    height_cm: Optional[float] = None
+    weight_kg: Optional[float] = None          # today's weight; logged as a weigh-in
+    activity: Optional[str] = None
+    goal: Optional[str] = None
+    goal_weight_kg: Optional[float] = None
+    pace_kg_week: Optional[float] = None
+    kcal_target: Optional[int] = None
+    protein_g: Optional[int] = None
+    carbs_g: Optional[int] = None
+    fat_g: Optional[int] = None
+    water_ml: Optional[int] = None
+    fasting_plan: Optional[str] = None
+    reminders: Optional[bool] = None
+    chat_name: Optional[str] = None
+
+
+def _latest_weight(db: Session, user_id: int) -> float | None:
+    row = (db.query(WeightEntry).filter(WeightEntry.user_id == user_id)
+           .order_by(WeightEntry.day.desc(), WeightEntry.id.desc()).first())
+    return row.kg if row else None
+
+
+def profile_to_dict(p: DiaryProfile, weight: float | None) -> dict:
+    return {
+        "units": p.units or "us", "sex": p.sex, "birth_year": p.birth_year, "age": nu.age_of(p.birth_year),
+        "height_cm": p.height_cm, "weight_kg": weight, "activity": p.activity or "light",
+        "goal": p.goal or "maintain", "goal_weight_kg": p.goal_weight_kg, "pace_kg_week": p.pace_kg_week or 0.5,
+        "kcal_target": p.kcal_target, "protein_g": p.protein_g, "carbs_g": p.carbs_g, "fat_g": p.fat_g,
+        "water_ml": p.water_ml or 2000, "fasting_plan": p.fasting_plan, "reminders": p.reminders is not False,
+        "chat_name": p.chat_name,
+    }
+
+
+def _targets(p: DiaryProfile | None) -> dict:
+    if not p:
+        return {"kcal": None, "protein": None, "carbs": None, "fat": None, "water": 2000}
+    return {"kcal": p.kcal_target, "protein": p.protein_g, "carbs": p.carbs_g, "fat": p.fat_g, "water": p.water_ml or 2000}
+
+
+def _need(v, name: str, lo: float, hi: float):
+    if v is not None and not (lo <= v <= hi):
+        raise HTTPException(status_code=400, detail=f"{name} doesn't look right")
+
+
+@router.get("/profile")
+def get_profile(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    p = db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first()
+    weight = _latest_weight(db, user.id)
+    return {"profile": profile_to_dict(p, weight) if p else None, "latest_weight_kg": weight}
+
+
+class SuggestIn(BaseModel):
+    sex: Optional[str] = None
+    birth_year: Optional[int] = None
+    height_cm: Optional[float] = None
+    weight_kg: Optional[float] = None
+    activity: Optional[str] = None
+    goal: Optional[str] = None
+    pace_kg_week: Optional[float] = None
+
+
+@router.post("/profile/suggest")
+def suggest(data: SuggestIn):
+    """The plan the numbers work out to, without saving anything (the setup page previews it)."""
+    try:
+        return nu.suggest_targets(sex=data.sex, birth_year=data.birth_year, height_cm=data.height_cm,
+                                  weight_kg=data.weight_kg, activity=data.activity, goal=data.goal,
+                                  pace_kg_week=data.pace_kg_week)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.put("/profile")
+def save_profile(data: ProfileIn, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    if data.units and data.units not in UNITS:
+        raise HTTPException(status_code=400, detail="Units must be metric or us")
+    if data.sex and data.sex not in SEXES:
+        raise HTTPException(status_code=400, detail="Sex must be male, female or other")
+    if data.activity and data.activity not in nu.ACTIVITY:
+        raise HTTPException(status_code=400, detail="Unknown activity level")
+    if data.goal and data.goal not in nu.SPLITS:
+        raise HTTPException(status_code=400, detail="Goal must be lose, maintain or gain")
+    _need(data.birth_year, "Birth year", 1900, _today().year)
+    _need(data.height_cm, "Height", 50, 260)
+    _need(data.weight_kg, "Weight", 15, 400)
+    _need(data.goal_weight_kg, "Goal weight", 15, 400)
+    _need(data.pace_kg_week, "Pace", 0.1, 1.0)
+    _need(data.protein_g, "Protein", 0, 1000)
+    _need(data.carbs_g, "Carbs", 0, 2000)
+    _need(data.fat_g, "Fat", 0, 1000)
+    _need(data.water_ml, "Water goal", 500, 8000)
+    if data.kcal_target is not None and data.kcal_target < nu.MIN_KCAL:
+        raise HTTPException(status_code=400, detail=f"A daily calorie goal under {nu.MIN_KCAL} isn't safe to plan for")
+    _need(data.kcal_target, "Calorie goal", 0, 10000)
+
+    p = db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first()
+    fresh = p is None
+    if fresh:
+        p = DiaryProfile(user_id=user.id)
+        db.add(p)
+    for k in ("units", "sex", "birth_year", "height_cm", "activity", "goal", "goal_weight_kg", "pace_kg_week",
+              "kcal_target", "protein_g", "carbs_g", "fat_g", "water_ml", "reminders"):
+        v = getattr(data, k)
+        if v is not None:
+            setattr(p, k, v)
+    if data.fasting_plan is not None:
+        p.fasting_plan = data.fasting_plan or None
+    if data.chat_name is not None:
+        p.chat_name = data.chat_name.strip() or None
+
+    # Under 18 only ever maintains
+    age = nu.age_of(p.birth_year)
+    p.goal = nu.effective_goal(p.goal, age)
+
+    if data.weight_kg is not None:
+        _log_weight(db, user.id, _today(), data.weight_kg)
+        db.flush()
+    weight = _latest_weight(db, user.id)
+
+    # Anything left blank is filled from the person's body and goal
+    if None in (p.kcal_target, p.protein_g, p.carbs_g, p.fat_g) and p.sex and p.height_cm and weight and p.birth_year:
+        sug = nu.suggest_targets(sex=p.sex, birth_year=p.birth_year, height_cm=p.height_cm, weight_kg=weight,
+                                 activity=p.activity, goal=p.goal, pace_kg_week=p.pace_kg_week)
+        p.kcal_target = p.kcal_target or sug["kcal_target"]
+        p.protein_g = p.protein_g if p.protein_g is not None else sug["protein_g"]
+        p.carbs_g = p.carbs_g if p.carbs_g is not None else sug["carbs_g"]
+        p.fat_g = p.fat_g if p.fat_g is not None else sug["fat_g"]
+        if data.water_ml is None and fresh:
+            p.water_ml = sug["water_ml"]
+    db.commit()
+    db.refresh(p)
+    return {"profile": profile_to_dict(p, weight), "latest_weight_kg": weight}
+
+
+# ---------------------------------------------------------------------------
+# Food entries
+class EntryIn(BaseModel):
+    day: date
+    meal: str = "snack"
+    name: str
+    amount: Optional[str] = None
+    kcal: float = 0
+    protein: float = 0
+    carbs: float = 0
+    fat: float = 0
+    fiber: Optional[float] = None
+    sugar: Optional[float] = None
+    source: str = "manual"
+    photo_url: Optional[str] = None
+
+
+class EntriesIn(BaseModel):
+    entries: list[EntryIn]
+
+
+class EntryPatch(BaseModel):
+    day: Optional[date] = None
+    meal: Optional[str] = None
+    name: Optional[str] = None
+    amount: Optional[str] = None
+    kcal: Optional[float] = None
+    protein: Optional[float] = None
+    carbs: Optional[float] = None
+    fat: Optional[float] = None
+    fiber: Optional[float] = None
+    sugar: Optional[float] = None
+
+
+SOURCES = ("manual", "photo", "ai", "search", "barcode", "saved")
+
+
+def entry_to_dict(e: FoodEntry) -> dict:
+    return {"id": e.id, "day": e.day.isoformat(), "meal": e.meal, "name": e.name, "amount": e.amount,
+            "kcal": e.kcal or 0, "protein": e.protein or 0, "carbs": e.carbs or 0, "fat": e.fat or 0,
+            "fiber": e.fiber, "sugar": e.sugar, "source": e.source, "photo_url": e.photo_url}
+
+
+def _clean(model, partial: bool = False) -> dict:
+    """Validated values from an entry body."""
+    out = {}
+    for k in ("kcal", "protein", "carbs", "fat", "fiber", "sugar"):
+        v = getattr(model, k)
+        if v is None:
+            continue
+        if not (0 <= v <= (20000 if k == "kcal" else 5000)):
+            raise HTTPException(status_code=400, detail=f"{k.capitalize()} doesn't look right")
+        out[k] = round(float(v), 1)
+    if model.meal is not None:
+        out["meal"] = model.meal if model.meal in nu.MEALS else "snack"
+    if model.name is not None:
+        name = model.name.strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="Give the food a name")
+        out["name"] = name[:200]
+    elif not partial:
+        raise HTTPException(status_code=400, detail="Give the food a name")
+    if model.amount is not None:
+        out["amount"] = model.amount.strip()[:100] or None
+    if model.day is not None:
+        out["day"] = _check_day(model.day)
+    return out
+
+
+@router.post("/entries", status_code=201)
+def add_entries(data: EntriesIn, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    if not data.entries or len(data.entries) > 50:
+        raise HTTPException(status_code=400, detail="Send between 1 and 50 foods")
+    rows = []
+    for e in data.entries:
+        vals = _clean(e)
+        photo = e.photo_url if (e.photo_url or "").startswith("/media/") else None
+        rows.append(FoodEntry(user_id=user.id, source=e.source if e.source in SOURCES else "manual",
+                              photo_url=photo, **vals))
+    db.add_all(rows)
+    db.commit()
+    for r in rows:
+        db.refresh(r)
+    return [entry_to_dict(r) for r in rows]
+
+
+def _own_entry(db: Session, user: User, entry_id: int) -> FoodEntry:
+    e = db.query(FoodEntry).filter(FoodEntry.id == entry_id, FoodEntry.user_id == user.id).first()
+    if not e:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    return e
+
+
+@router.patch("/entries/{entry_id}")
+def update_entry(entry_id: int, data: EntryPatch, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    e = _own_entry(db, user, entry_id)
+    for k, v in _clean(data, partial=True).items():
+        setattr(e, k, v)
+    db.commit()
+    db.refresh(e)
+    return entry_to_dict(e)
+
+
+@router.delete("/entries/{entry_id}", status_code=204)
+def delete_entry(entry_id: int, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    db.delete(_own_entry(db, user, entry_id))
+    db.commit()
+
+
+class CopyIn(BaseModel):
+    from_day: date
+    to_day: date
+    meal: Optional[str] = None      # only this meal; omit for the whole day
+
+
+@router.post("/entries/copy", status_code=201)
+def copy_entries(data: CopyIn, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    """'Same as yesterday': copies a day (or one meal of it) onto another day."""
+    to_day = _check_day(data.to_day)
+    q = db.query(FoodEntry).filter(FoodEntry.user_id == user.id, FoodEntry.day == data.from_day)
+    if data.meal:
+        q = q.filter(FoodEntry.meal == data.meal)
+    src = q.order_by(FoodEntry.id).all()
+    if not src:
+        raise HTTPException(status_code=404, detail="Nothing was logged then")
+    rows = [FoodEntry(user_id=user.id, day=to_day, meal=s.meal, name=s.name, amount=s.amount, kcal=s.kcal,
+                      protein=s.protein, carbs=s.carbs, fat=s.fat, fiber=s.fiber, sugar=s.sugar,
+                      source=s.source, photo_url=s.photo_url) for s in src]
+    db.add_all(rows)
+    db.commit()
+    for r in rows:
+        db.refresh(r)
+    return [entry_to_dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Water
+class WaterIn(BaseModel):
+    day: Optional[date] = None
+    ml: int
+
+
+@router.post("/water", status_code=201)
+def add_water(data: WaterIn, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    if not (1 <= data.ml <= 3000):
+        raise HTTPException(status_code=400, detail="That amount of water doesn't look right")
+    w = WaterEntry(user_id=user.id, day=_check_day(data.day or _today()), ml=data.ml)
+    db.add(w)
+    db.commit()
+    db.refresh(w)
+    return {"id": w.id, "day": w.day.isoformat(), "ml": w.ml}
+
+
+@router.delete("/water/{water_id}", status_code=204)
+def delete_water(water_id: int, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    w = db.query(WaterEntry).filter(WaterEntry.id == water_id, WaterEntry.user_id == user.id).first()
+    if not w:
+        raise HTTPException(status_code=404, detail="Not found")
+    db.delete(w)
+    db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Weight
+class WeightIn(BaseModel):
+    day: Optional[date] = None
+    kg: float
+
+
+def _log_weight(db: Session, user_id: int, day: date, kg: float) -> WeightEntry:
+    """One weigh-in per day: logging again the same day replaces it."""
+    if not (15 <= kg <= 400):
+        raise HTTPException(status_code=400, detail="That weight doesn't look right")
+    row = db.query(WeightEntry).filter(WeightEntry.user_id == user_id, WeightEntry.day == day).first()
+    if row:
+        row.kg = round(kg, 2)
+    else:
+        row = WeightEntry(user_id=user_id, day=day, kg=round(kg, 2))
+        db.add(row)
+    return row
+
+
+@router.get("/weight")
+def list_weight(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    rows = db.query(WeightEntry).filter(WeightEntry.user_id == user.id).order_by(WeightEntry.day).all()
+    p = db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first()
+    return {"entries": [{"id": r.id, "day": r.day.isoformat(), "kg": r.kg} for r in rows],
+            "goal_kg": p.goal_weight_kg if p else None}
+
+
+@router.post("/weight", status_code=201)
+def add_weight(data: WeightIn, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    row = _log_weight(db, user.id, _check_day(data.day or _today()), data.kg)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "day": row.day.isoformat(), "kg": row.kg}
+
+
+@router.delete("/weight/{weight_id}", status_code=204)
+def delete_weight(weight_id: int, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    w = db.query(WeightEntry).filter(WeightEntry.id == weight_id, WeightEntry.user_id == user.id).first()
+    if not w:
+        raise HTTPException(status_code=404, detail="Not found")
+    db.delete(w)
+    db.commit()
+
+
+# ---------------------------------------------------------------------------
+# A day, and the longer summaries
+def day_summary(db: Session, user: User, day: date) -> dict:
+    entries = (db.query(FoodEntry).filter(FoodEntry.user_id == user.id, FoodEntry.day == day)
+               .order_by(FoodEntry.created_at, FoodEntry.id).all())
+    water = (db.query(WaterEntry).filter(WaterEntry.user_id == user.id, WaterEntry.day == day)
+             .order_by(WaterEntry.id).all())
+    weight = db.query(WeightEntry).filter(WeightEntry.user_id == user.id, WeightEntry.day == day).first()
+    p = db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first()
+    target = _targets(p)
+    totals = nu.sum_entries(entries)
+    meals = {m: nu.sum_entries([e for e in entries if e.meal == m]) for m in nu.MEALS}
+    kt = target["kcal"]
+    return {
+        "day": day.isoformat(), "entries": [entry_to_dict(e) for e in entries], "totals": totals, "meals": meals,
+        "target": target, "remaining_kcal": round(kt - totals["kcal"]) if kt else None,
+        "water_ml": sum(w.ml for w in water), "water": [{"id": w.id, "ml": w.ml} for w in water],
+        "weight_kg": weight.kg if weight else None, "has_profile": p is not None,
+        "units": (p.units if p else None) or "us",
+    }
+
+
+@router.get("/day")
+def get_day(day: Optional[date] = None, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    return day_summary(db, user, day or _today())
+
+
+@router.get("/stats")
+def get_stats(range: str = Query("week", pattern="^(week|month|year|all)$"), end: Optional[date] = None,
+              user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    end = end or _today()
+    p = db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first()
+    food_rows = (db.query(FoodEntry.day, func.sum(FoodEntry.kcal), func.sum(FoodEntry.protein),
+                          func.sum(FoodEntry.carbs), func.sum(FoodEntry.fat))
+                 .filter(FoodEntry.user_id == user.id).group_by(FoodEntry.day).all())
+    food_by_day = {d: {"kcal": float(k or 0), "protein": float(pr or 0), "carbs": float(c or 0), "fat": float(f or 0)}
+                   for d, k, pr, c, f in food_rows}
+    water_rows = (db.query(WaterEntry.day, func.sum(WaterEntry.ml)).filter(WaterEntry.user_id == user.id)
+                  .group_by(WaterEntry.day).all())
+    water_by_day = {d: int(ml or 0) for d, ml in water_rows}
+    weights = [(w.day, w.kg) for w in db.query(WeightEntry).filter(WeightEntry.user_id == user.id)
+               .order_by(WeightEntry.day).all()]
+    first = min(list(food_by_day) + list(water_by_day) + [d for d, _ in weights], default=None)
+    out = nu.build_stats(range, end, food_by_day, water_by_day, weights, _targets(p), first)
+    out["streak"] = nu.streaks(set(food_by_day), _today())
+    out["goal_weight_kg"] = p.goal_weight_kg if p else None
+    return out

@@ -127,6 +127,7 @@ def get_current_user(
     if x_api_key and x_api_key == INTERNAL_API_KEY:
         user = db.query(User).filter(User.username == "admin").first()
         if user:
+            user.via_key = True   # not a column: a bot, acting as admin, not a person at a screen
             return user
         raise credentials_exc
     if not token:
@@ -145,6 +146,7 @@ def get_current_user(
             raise credentials_exc
         touch(db, session)
     user.session_id = sid   # not a column: which device this request came from
+    user.via_key = False
     return user
 
 

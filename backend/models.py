@@ -247,3 +247,72 @@ class ChangeRow(Base):
     pk = Column(Integer, nullable=False)
     before = Column(JSON, nullable=True)                 # update: old values of what changed; delete: the whole row
     after = Column(JSON, nullable=True)                  # create: the whole row; update: new values of what changed
+
+
+# ---------------------------------------------------------------------------
+# Food diary: private to each person. Every row belongs to one user, and the
+# routes never read across users (not even for admins).
+class DiaryProfile(Base):
+    __tablename__ = "diary_profiles"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
+    sex = Column(String(10))                        # male | female | other
+    birth_year = Column(Integer)
+    height_cm = Column(Float)
+    activity = Column(String(20), default="light")  # sedentary | light | moderate | active | very
+    goal = Column(String(10), default="maintain")   # lose | maintain | gain
+    goal_weight_kg = Column(Float, nullable=True)
+    pace_kg_week = Column(Float, default=0.5)
+    kcal_target = Column(Integer)
+    protein_g = Column(Integer)
+    carbs_g = Column(Integer)
+    fat_g = Column(Integer)
+    water_ml = Column(Integer, default=2000)
+    units = Column(String(10), default="us")        # how amounts are shown: metric | us
+    fasting_plan = Column(String(10), nullable=True)   # "16:8" and so on
+    chat_name = Column(String(100), nullable=True)  # the name Emerald/Telegram knows this person by
+    telegram_chat_id = Column(String(50), nullable=True)
+    reminders = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class FoodEntry(Base):
+    __tablename__ = "diary_entries"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    day = Column(Date, nullable=False, index=True)
+    meal = Column(String(12), default="snack")      # breakfast | lunch | dinner | snack
+    name = Column(String(200), nullable=False)
+    amount = Column(String(100), nullable=True)     # "1 cup", "2 slices"
+    kcal = Column(Float, default=0)
+    protein = Column(Float, default=0)
+    carbs = Column(Float, default=0)
+    fat = Column(Float, default=0)
+    fiber = Column(Float, nullable=True)
+    sugar = Column(Float, nullable=True)
+    source = Column(String(12), default="manual")   # manual | photo | ai | search | barcode | saved
+    photo_url = Column(String(500), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class WaterEntry(Base):
+    __tablename__ = "diary_water"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    day = Column(Date, nullable=False, index=True)
+    ml = Column(Integer, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class WeightEntry(Base):
+    __tablename__ = "diary_weights"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    day = Column(Date, nullable=False, index=True)
+    kg = Column(Float, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
