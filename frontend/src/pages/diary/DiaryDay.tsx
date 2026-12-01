@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, Droplets, MoreHorizontal, Plus, Scale, Settings2, Undo2 } from 'lucide-react'
-import { Button, Dialog, EmptyState, IconButton, Input, Menu, Page, PageHeader, Panel, Skeleton } from '../../components/ui'
+import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, Droplets, MoreHorizontal, Plus, Scale, Settings2, Undo2, Users, X } from 'lucide-react'
+import { Badge, Button, Dialog, EmptyState, IconButton, Input, Menu, Page, PageHeader, Panel, Skeleton } from '../../components/ui'
 import { CalorieRing, MacroBars } from '../../components/diary/charts'
 import FoodSheet from '../../components/diary/FoodSheet'
 import DiaryTabs from './DiaryTabs'
@@ -42,7 +42,11 @@ export default function DiaryDay() {
     try { await deleteWater(lastWater.id); load() } catch (e) { toast.error(errorText(e)) }
   }
   async function remove(e: FoodEntry) {
-    try { await deleteEntry(e.id); toast.success(`Removed ${e.name}`); load() } catch (err) { toast.error(errorText(err)) }
+    try {
+      await deleteEntry(e.id)
+      toast.success(e.source === 'plan' ? `Removed ${e.name}. It won't be added back.` : `Removed ${e.name}`)
+      load()
+    } catch (err) { toast.error(errorText(err)) }
   }
   async function copyFrom(meal: Meal) {
     try {
@@ -118,11 +122,17 @@ export default function DiaryDay() {
                         {e.photo_url && <img src={mediaUrl(e.photo_url, true)} alt="" className="h-10 w-10 shrink-0 rounded-control object-cover" loading="lazy" />}
                         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setSheet({ meal: e.meal, editing: e })}>
                           <p className="truncate font-medium text-ink">{e.name}</p>
-                          <p className="truncate text-ui text-muted tnum">
-                            {[e.amount, `C ${round(e.carbs)}`, `P ${round(e.protein)}`, `F ${round(e.fat)}`, e.source === 'photo' || e.source === 'ai' ? 'estimate' : null].filter(Boolean).join(' · ')}
+                          <p className="flex min-w-0 items-center gap-1.5 text-ui text-muted tnum">
+                            {e.source === 'plan' && <Badge tone="action" icon={Users} className="shrink-0">Family plan</Badge>}
+                            <span className="truncate">
+                              {[e.amount, `C ${round(e.carbs)}`, `P ${round(e.protein)}`, `F ${round(e.fat)}`, e.source === 'photo' || e.source === 'ai' || e.source === 'plan' ? 'estimate' : null].filter(Boolean).join(' · ')}
+                            </span>
                           </p>
                         </button>
                         <span className="tnum shrink-0 text-sm font-medium text-ink">{round(e.kcal)}</span>
+                        {e.source === 'plan' && (
+                          <IconButton icon={X} size="sm" label={`I didn't have ${e.name}: remove it`} onClick={() => remove(e)} />
+                        )}
                         <Menu label={`More for ${e.name}`} trigger={<IconButton icon={MoreHorizontal} label={`More for ${e.name}`} size="sm" />}
                           items={[{ label: 'Change', onSelect: () => setSheet({ meal: e.meal, editing: e }) },
                             { separator: true }, { label: 'Remove', danger: true, onSelect: () => remove(e) }]} />

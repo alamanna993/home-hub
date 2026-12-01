@@ -122,6 +122,24 @@ def _book(c, raw: str):
     return None, None
 
 
+def passage(reference: str, version: str | None = None) -> dict:
+    """A passage as data: {"reference": "Psalms 23:1-3", "version": "ESV", "verses": [{"ref": "1", "text"}]}."""
+    text = lookup(reference, version)
+    head, body = (text.split("\n") + [""])[:2]
+    m = re.match(r"^(.+) \((\w+)\)$", head)
+    parts = re.split(r"\[([\d:]+)\] ", body)
+    if len(parts) > 1:   # "[16] Rejoice always, [17] pray ..."
+        verses = [{"ref": parts[i], "text": parts[i + 1].strip()} for i in range(1, len(parts) - 1, 2)]
+    else:
+        verses = [{"ref": head.rsplit(":", 1)[-1].split(" ")[0] if m else "", "text": body.strip()}]
+    return {"reference": m.group(1) if m else head, "version": m.group(2) if m else "", "verses": verses}
+
+
+def daily_reference(day: datetime.date | None = None) -> str:
+    day = day or datetime.date.today()
+    return DAILY[day.toordinal() % len(DAILY)]
+
+
 def lookup(reference: str, version: str | None = None) -> str:
     """A verse, a range ("Rom 8:28-39", "John 3:16-4:2") or a whole chapter ("Psalm 23")."""
     with _db() as c:
@@ -191,7 +209,7 @@ def search(words: str, version: str | None = None, book: str | None = None, limi
 
 def daily(version: str | None = None) -> str:
     day = datetime.date.today()
-    return f"Scripture for {day:%A, %B %d}:\n" + lookup(DAILY[day.toordinal() % len(DAILY)], version)
+    return f"Scripture for {day:%A, %B %d}:\n" + lookup(daily_reference(day), version)
 
 
 import contextvars  # noqa: E402

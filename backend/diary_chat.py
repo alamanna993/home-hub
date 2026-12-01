@@ -232,10 +232,13 @@ async def run(name: str, args: dict, db) -> str | dict:
         if not rows:
             return ("Nothing logged: " + ", ".join(skipped) + " isn't in what they said. Log only the foods they named."
                     if skipped else "Nothing to log: no food names given.")
+        import family_meals
+        replaced = family_meals.replace_planned(db, uid, day, meal, [r.name for r in rows])
         db.add_all(rows)
         db.commit()
         total = round(sum(r.kcal for r in rows))
-        return (f"Logged to {meal} on {day.isoformat()}: " + "; ".join(f"{r.name} ({round(r.kcal)} kcal)" for r in rows)
+        swap = f" (in place of the planned {', '.join(replaced)})" if replaced else ""
+        return (f"Logged to {meal} on {day.isoformat()}{swap}: " + "; ".join(f"{r.name} ({round(r.kcal)} kcal)" for r in rows)
                 + f". That is about {total} kcal (an estimate). Day total: {_left_line(db, uid, day)}.")
 
     if name == "diary_remove_food":
@@ -412,6 +415,8 @@ async def log_text(db, uid: int, message: str) -> str | None:
     today = date.today()
     rows = [FoodEntry(user_id=uid, day=today, meal=meal, name=f["name"], amount=f["amount"] or None, kcal=f["kcal"], protein=f["protein"],
                       carbs=f["carbs"], fat=f["fat"], fiber=f["fiber"], sugar=f["sugar"], source="ai") for f in foods]
+    import family_meals
+    family_meals.replace_planned(db, uid, today, meal, [r.name for r in rows])   # not counted twice
     db.add_all(rows)
     db.commit()
     total = round(sum(r.kcal for r in rows))
@@ -439,6 +444,8 @@ async def log_photo(db, uid: int, disk_path: str, public_path: str, message: str
     rows = [FoodEntry(user_id=uid, day=today, meal=meal, name=f["name"], amount=f["amount"] or None, kcal=f["kcal"], protein=f["protein"],
                       carbs=f["carbs"], fat=f["fat"], fiber=f["fiber"], sugar=f["sugar"], source="photo", photo_url=public_path)
             for f in draft["foods"]]
+    import family_meals
+    family_meals.replace_planned(db, uid, today, meal, [r.name for r in rows])   # not counted twice
     db.add_all(rows)
     db.commit()
     total = round(sum(r.kcal for r in rows))

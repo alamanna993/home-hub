@@ -10,6 +10,7 @@ import {
 } from '../lib/api'
 import { Button, EmptyState, Page, Panel, Skeleton } from '../components/ui'
 import { EmeraldMark } from '../components/EmeraldMark'
+import DailyVerse from '../components/DailyVerse'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
 import { useAuth } from '../hooks/useAuth'
 import { cn, daysLeftText } from '../lib/utils'
@@ -130,6 +131,8 @@ export default function Dashboard() {
         <p className="text-sm font-medium text-honey">{dateText}</p>
         <h1 className="text-2xl font-semibold text-ink">{greeting(now.getHours())}{username ? `, ${username}` : ''}</h1>
       </header>
+
+      <DailyVerse />
 
       {/* Tonight's dinner: the one big thing on the screen */}
       {!loaded ? (

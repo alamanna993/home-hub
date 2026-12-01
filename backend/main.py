@@ -2,7 +2,7 @@ from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base, settings as app_settings
 from routers import items, locations, categories, chat, calendar, meals, chores, family, recipes, media, shopping, diary
-from routers import msgraph_router
+from routers import msgraph_router, scripture
 from routers import auth as auth_router
 from routers import settings as settings_router
 from models import Category, Location, User, Setting
@@ -39,6 +39,7 @@ app.include_router(diary.router)  # private per person; guards itself (the bot's
 app.include_router(media.public_router)  # photos are read by <img> tags, which can't send a login
 app.include_router(media.router, dependencies=[Depends(get_current_user)])
 app.include_router(msgraph_router.router)
+app.include_router(scripture.router, dependencies=[Depends(get_current_user)])
 
 
 def seed_defaults(db: Session):
@@ -152,6 +153,13 @@ def run_migrations():
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS image_source VARCHAR(20)"))
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS card_image_url VARCHAR(1000)"))
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS image_credit_url VARCHAR(1000)"))
+        # Family meals in each person's food diary
+        conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS nutrition JSON"))
+        conn.execute(text("ALTER TABLE meal_plans ADD COLUMN IF NOT EXISTS nutrition JSON"))
+        conn.execute(text("ALTER TABLE diary_profiles ADD COLUMN IF NOT EXISTS family_meals BOOLEAN DEFAULT TRUE"))
+        conn.execute(text("ALTER TABLE diary_profiles ADD COLUMN IF NOT EXISTS family_meals_since DATE"))
+        conn.execute(text("ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS meal_plan_id INTEGER "
+                          "REFERENCES meal_plans(id) ON DELETE SET NULL"))
 
 
 @app.on_event("startup")

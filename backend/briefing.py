@@ -180,6 +180,12 @@ async def diary_reminders(db: Session, now: datetime | None = None) -> int:
 async def tick(db: Session) -> None:
     """Called every minute: send today's briefing once, at or shortly after the chosen time."""
     try:
+        import family_meals
+        await family_meals.sync_all(db)   # the family's planned meals into each food diary, once they're due
+    except Exception:  # noqa: BLE001 — nor may the meal sync
+        db.rollback()
+        logger.exception("Family meal sync failed")
+    try:
         await diary_reminders(db)
     except Exception:  # noqa: BLE001 — a reminder problem must never stop the morning briefing
         logger.exception("Diary reminders failed")

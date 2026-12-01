@@ -141,6 +141,8 @@ class MealPlan(Base):
     title = Column(String(200), nullable=False)
     notes = Column(Text, nullable=True)
     recipe_id = Column(Integer, ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
+    # One serving's estimate for a plan with no recipe: {"key", "kcal", "protein", "carbs", "fat"} or {"key", "skip": true}
+    nutrition = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -168,6 +170,8 @@ class Recipe(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     deleted_at = Column(DateTime, nullable=True)         # soft delete — restorable for 30 days
+    # One serving's estimate, for the food diaries: {"key" (what it was worked out from), "kcal", "protein", ...}
+    nutrition = Column(JSON, nullable=True)
 
 
 class Chore(Base):
@@ -274,8 +278,22 @@ class DiaryProfile(Base):
     chat_name = Column(String(100), nullable=True)  # the name Emerald/Telegram knows this person by
     telegram_chat_id = Column(String(50), nullable=True)
     reminders = Column(Boolean, default=True)
+    family_meals = Column(Boolean, default=True)    # the household meal plan's meals go into this diary
+    family_meals_since = Column(Date, nullable=True)  # only plans from this day on (no backfilling history)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class DiaryPlanSync(Base):
+    """A household meal plan entry already handled for one person's diary: added, or skipped because they had
+    logged that meal themselves. Removing the diary entry leaves this row, so the meal isn't added back."""
+    __tablename__ = "diary_plan_sync"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    meal_plan_id = Column(Integer, ForeignKey("meal_plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    outcome = Column(String(10), default="added")   # added | skipped
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class FoodEntry(Base):
@@ -293,8 +311,9 @@ class FoodEntry(Base):
     fat = Column(Float, default=0)
     fiber = Column(Float, nullable=True)
     sugar = Column(Float, nullable=True)
-    source = Column(String(12), default="manual")   # manual | photo | ai | search | barcode | saved
+    source = Column(String(12), default="manual")   # manual | photo | ai | search | barcode | saved | plan
     photo_url = Column(String(500), nullable=True)
+    meal_plan_id = Column(Integer, ForeignKey("meal_plans.id", ondelete="SET NULL"), nullable=True)  # source "plan"
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

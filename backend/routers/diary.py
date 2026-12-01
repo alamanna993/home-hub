@@ -62,6 +62,7 @@ class ProfileIn(BaseModel):
     water_ml: Optional[int] = None
     fasting_plan: Optional[str] = None
     reminders: Optional[bool] = None
+    family_meals: Optional[bool] = None
     chat_name: Optional[str] = None
 
 
@@ -79,6 +80,7 @@ def profile_to_dict(p: DiaryProfile, weight: float | None) -> dict:
         "kcal_target": p.kcal_target, "protein_g": p.protein_g, "carbs_g": p.carbs_g, "fat_g": p.fat_g,
         "water_ml": p.water_ml or 2000, "fasting_plan": p.fasting_plan, "reminders": p.reminders is not False,
         "chat_name": p.chat_name, "telegram_linked": bool(p.telegram_chat_id),
+        "family_meals": p.family_meals is not False,
     }
 
 
@@ -154,6 +156,12 @@ def save_profile(data: ProfileIn, user: User = Depends(diary_user), db: Session 
         v = getattr(data, k)
         if v is not None:
             setattr(p, k, v)
+    if data.family_meals is not None:
+        if data.family_meals and (p.family_meals is False or not p.family_meals_since):
+            p.family_meals_since = _today()   # turning it on adds today's meals onward, never the past
+        p.family_meals = data.family_meals
+    elif fresh:
+        p.family_meals, p.family_meals_since = True, _today()
     if data.fasting_plan is not None:
         p.fasting_plan = data.fasting_plan or None
     if data.chat_name is not None:
@@ -217,13 +225,14 @@ class EntryPatch(BaseModel):
     sugar: Optional[float] = None
 
 
-SOURCES = ("manual", "photo", "ai", "search", "barcode", "saved")
+SOURCES = ("manual", "photo", "ai", "search", "barcode", "saved", "plan")
 
 
 def entry_to_dict(e: FoodEntry) -> dict:
     return {"id": e.id, "day": e.day.isoformat(), "meal": e.meal, "name": e.name, "amount": e.amount,
             "kcal": e.kcal or 0, "protein": e.protein or 0, "carbs": e.carbs or 0, "fat": e.fat or 0,
-            "fiber": e.fiber, "sugar": e.sugar, "source": e.source, "photo_url": e.photo_url}
+            "fiber": e.fiber, "sugar": e.sugar, "source": e.source, "photo_url": e.photo_url,
+            "meal_plan_id": e.meal_plan_id}
 
 
 def _clean(model, partial: bool = False) -> dict:
@@ -261,7 +270,7 @@ def add_entries(data: EntriesIn, user: User = Depends(diary_user), db: Session =
     for e in data.entries:
         vals = _clean(e)
         photo = e.photo_url if (e.photo_url or "").startswith("/media/") else None
-        rows.append(FoodEntry(user_id=user.id, source=e.source if e.source in SOURCES else "manual",
+        rows.append(FoodEntry(user_id=user.id, source=e.source if e.source in SOURCES and e.source != "plan" else "manual",
                               photo_url=photo, **vals))
     db.add_all(rows)
     db.commit()
@@ -414,8 +423,15 @@ def day_summary(db: Session, user: User, day: date) -> dict:
 
 
 @router.get("/day")
-def get_day(day: Optional[date] = None, user: User = Depends(diary_user), db: Session = Depends(get_db)):
-    return day_summary(db, user, day or _today())
+async def get_day(day: Optional[date] = None, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    day = day or _today()
+    if day >= _today() - timedelta(days=1):
+        # family meals that came due since the scheduler last ran (only already-worked-out estimates: no AI wait here)
+        import family_meals
+        p = db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first()
+        if p:
+            await family_meals.sync_person(db, p, work_out=False)
+    return day_summary(db, user, day)
 
 
 @router.get("/stats")

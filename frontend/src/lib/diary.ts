@@ -17,7 +17,7 @@ export interface DiaryProfile {
   goal_weight_kg: number | null; pace_kg_week: number
   kcal_target: number | null; protein_g: number | null; carbs_g: number | null; fat_g: number | null
   water_ml: number; fasting_plan: string | null; reminders: boolean; chat_name: string | null
-  telegram_linked: boolean
+  telegram_linked: boolean; family_meals: boolean
 }
 export type ProfileInput = Partial<Omit<DiaryProfile, 'age' | 'telegram_linked'>>
 export interface Suggestion {
@@ -31,7 +31,8 @@ export interface FoodEntry {
   id: number; day: string; meal: Meal; name: string; amount: string | null
   kcal: number; protein: number; carbs: number; fat: number
   fiber: number | null; sugar: number | null
-  source: 'manual' | 'photo' | 'ai' | 'search' | 'barcode' | 'saved'; photo_url: string | null
+  source: 'manual' | 'photo' | 'ai' | 'search' | 'barcode' | 'saved' | 'plan'; photo_url: string | null
+  meal_plan_id?: number | null   // source 'plan': one serving of the family's planned meal
 }
 export type EntryInput = Pick<FoodEntry, 'day' | 'meal' | 'name'> &
   Partial<Pick<FoodEntry, 'amount' | 'kcal' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar' | 'source' | 'photo_url'>>
