@@ -71,6 +71,12 @@ services:
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-haiku-4-5-20251001}
+      # Optional: Cloudflare Access in front of a tunnel (the Cloudflare sign-in becomes the HomeHub sign-in)
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
+      # Optional: an Android app (Trusted Web Activity) for this site: its package and signing-key SHA-256
+      ANDROID_PACKAGE: ${ANDROID_PACKAGE:-}
+      ANDROID_CERT_SHA256: ${ANDROID_CERT_SHA256:-}
     volumes:
       # Lets the setup wizard / Settings page save DATA_PATH & BACKUP_PATH for you
       - ./.env:/app/host.env

@@ -22,6 +22,20 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def cloudflare_gate(request, call_next):
+    """Anything that came through the Cloudflare tunnel needs a valid Cloudflare sign-in, whatever the page. Fails
+    closed: with Access not configured, nothing gets through the tunnel. The home network is not affected."""
+    import cf_access
+    from fastapi.responses import JSONResponse
+    from starlette.concurrency import run_in_threadpool
+    if cf_access.via_tunnel(request) and request.url.path not in cf_access.OPEN_PATHS:
+        # Checking the token may fetch Cloudflare's keys; off the event loop so nobody else waits on it
+        if not await run_in_threadpool(cf_access.email_from_request, request):
+            return JSONResponse({"detail": "Sign in through Cloudflare first."}, status_code=401)
+    return await call_next(request)
+
 app.include_router(auth_router.router)
 app.include_router(settings_router.router)
 app.include_router(items.router, dependencies=[Depends(get_current_user)])
@@ -154,6 +168,12 @@ def run_migrations():
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS card_image_url VARCHAR(1000)"))
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS image_credit_url VARCHAR(1000)"))
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS bible_version VARCHAR(10)"))
+        # Cloudflare email, 2FA, admin password reset
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(200)"))
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS users_email_key ON users (lower(email))"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret VARCHAR(300)"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled_at TIMESTAMP"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE"))
         # Family meals in each person's food diary
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS nutrition JSON"))
         conn.execute(text("ALTER TABLE meal_plans ADD COLUMN IF NOT EXISTS nutrition JSON"))
@@ -217,3 +237,16 @@ def startup():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/.well-known/assetlinks.json")
+def assetlinks():
+    """Lets the Android app open HomeHub full-screen (a Trusted Web Activity). The package name and the signing
+    key's fingerprint come from the environment, so nothing private is in the code."""
+    import os
+    pkg = os.environ.get("ANDROID_PACKAGE", "").strip()
+    shas = [s.strip() for s in os.environ.get("ANDROID_CERT_SHA256", "").split(",") if s.strip()]
+    if not pkg or not shas:
+        return []
+    return [{"relation": ["delegate_permission/common.handle_all_urls"],
+             "target": {"namespace": "android_app", "package_name": pkg, "sha256_cert_fingerprints": shas}}]

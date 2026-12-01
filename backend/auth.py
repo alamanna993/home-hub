@@ -7,6 +7,7 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 from fastapi import Depends, Header, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from database import get_db, settings as app_settings
 from models import LoginSession, User
@@ -114,7 +115,39 @@ def decode_token(token: str) -> dict | None:
 
 
 # ---------------------------------------------------------------------------
+# Who is signed in through Cloudflare
+def note_pending_email(db: Session, email: str) -> None:
+    from models import CfPendingEmail
+    row = db.query(CfPendingEmail).filter(CfPendingEmail.email == email).first()
+    now = datetime.utcnow()
+    if row:
+        row.last_seen, row.visits = now, (row.visits or 0) + 1
+    else:
+        db.add(CfPendingEmail(email=email, first_seen=now, last_seen=now))
+    db.commit()
+
+
+def cf_user(db: Session, request: Request) -> tuple[User | None, str | None]:
+    """(the linked login, the Cloudflare email). (None, email) when nobody is linked to that email yet."""
+    import cf_access
+    email = cf_access.email_from_request(request)
+    if not email:
+        return None, None
+    user = db.query(User).filter(func.lower(User.email) == email).first()
+    return user, email
+
+
+def unlinked(email: str) -> HTTPException:
+    return HTTPException(status_code=403, detail={"code": "cf_unlinked", "email": email,
+                         "message": "Your Cloudflare email isn't linked to a HomeHub login yet. Ask an admin to link it."})
+
+
+# Paths someone with a temporary password (set by an admin) can still use before choosing their own
+_MUST_CHANGE_OK = ("/auth/change-password", "/auth/me", "/auth/logout", "/auth/resume", "/auth/mode")
+
+
 def get_current_user(
+    request: Request,
     token: Optional[str] = Depends(oauth2_scheme),
     x_api_key: Optional[str] = Header(None),
     db: Session = Depends(get_db),
@@ -124,17 +157,37 @@ def get_current_user(
         detail="Invalid or expired session",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    if x_api_key and x_api_key == INTERNAL_API_KEY:
+    import cf_access
+    if x_api_key and x_api_key == INTERNAL_API_KEY and not cf_access.via_tunnel(request):
         user = db.query(User).filter(User.username == "admin").first()
         if user:
             user.via_key = True   # not a column: a bot, acting as admin, not a person at a screen
             return user
         raise credentials_exc
+    if cf_access.via_tunnel(request):
+        # Through Cloudflare the Cloudflare sign-in decides who this is; a token from somewhere else can't override it
+        user, email = cf_user(db, request)
+        if not email:
+            raise credentials_exc
+        if not user:
+            note_pending_email(db, email)
+            raise unlinked(email)
+        payload = decode_token(token) if token else None
+        sid = payload.get("sid") if payload and payload.get("sub") == user.username else None
+        session = db.query(LoginSession).filter(LoginSession.id == sid).first() if sid is not None else None
+        if session is not None and active(session) and session.user_id == user.id:
+            touch(db, session)
+        else:
+            sid = None
+        user.session_id = sid
+        user.via_key = False
+        user.via_cloudflare = True
+        return user
     if not token:
         raise credentials_exc
     payload = decode_token(token)
     username = payload.get("sub") if payload else None
-    if not username:
+    if not username or payload.get("mfa"):   # a half-finished 2FA sign-in is not a sign-in
         raise credentials_exc
     user = db.query(User).filter(User.username == username).first()
     if not user:
@@ -145,8 +198,12 @@ def get_current_user(
         if not active(session) or session.user_id != user.id:
             raise credentials_exc
         touch(db, session)
+    if user.must_change_password and request.url.path not in _MUST_CHANGE_OK:
+        raise HTTPException(status_code=403, detail={"code": "must_change_password",
+                            "message": "Choose a new password first."})
     user.session_id = sid   # not a column: which device this request came from
     user.via_key = False
+    user.via_cloudflare = False
     return user
 
 

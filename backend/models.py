@@ -81,7 +81,33 @@ class User(Base):
     hashed_password = Column(String(200), nullable=False)
     role = Column(String(20), default="admin")          # admin | member (member can't touch settings)
     bible_version = Column(String(10), nullable=True)   # this person's Bible version (verse of the day, Emerald)
+    email = Column(String(200), nullable=True, unique=True)   # their Cloudflare sign-in email, linked by an admin
+    totp_secret = Column(String(300), nullable=True)          # authenticator key, encrypted (see mfa.py)
+    totp_enabled_at = Column(DateTime, nullable=True)         # 2FA is on once they've confirmed a code
+    must_change_password = Column(Boolean, default=False)     # an admin set a temporary password
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class RecoveryCode(Base):
+    """One-time codes for signing in when the phone with the authenticator app is lost."""
+    __tablename__ = "user_recovery_codes"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    code_hash = Column(String(64), nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CfPendingEmail(Base):
+    """Someone got through the Cloudflare sign-in but their email isn't linked to a HomeHub login yet."""
+    __tablename__ = "cf_pending_emails"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(String(200), nullable=False, unique=True)
+    first_seen = Column(DateTime, default=datetime.utcnow)
+    last_seen = Column(DateTime, default=datetime.utcnow)
+    visits = Column(Integer, default=1)
 
 
 class LoginSession(Base):

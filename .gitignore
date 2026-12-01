@@ -22,3 +22,7 @@ SERVER-NOTES.md
 # OS
 .DS_Store
 Thumbs.db
+
+# Per-server: a Cloudflare tunnel's credentials and the compose file that starts it
+cloudflared/
+docker-compose.override.yml
