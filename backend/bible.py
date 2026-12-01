@@ -244,5 +244,25 @@ def label(code: str) -> str:
     return code[:-1] if code in ("ESV2", "NKJV2") else code
 
 
+def versions_list() -> list[dict]:
+    """[{"code": "ESV", "name": "English Standard Version"}, ...] in the order people expect them."""
+    order = ["ESV", "NKJV", "KJV", "BSB", "ASV"]
+    full = {"ESV": "English Standard Version", "NKJV": "New King James Version"}   # stored as "ESV2" / "NKJV2"
+    with _db() as c:
+        rows = [{"code": label(code), "name": full.get(label(code), name)} for code, (name, _n) in _versions(c).items()]
+    return sorted(rows, key=lambda r: (order.index(r["code"]) if r["code"] in order else 99, r["code"]))
+
+
+def normalize(version: str | None) -> str | None:
+    """A version people can pick, as they know it ("esv" -> "ESV"), or None when it isn't stored here."""
+    if not version:
+        return None
+    try:
+        with _db() as c:
+            return label(_version(c, version))
+    except BibleError:
+        return None
+
+
 def available() -> bool:
     return os.path.exists(DB)

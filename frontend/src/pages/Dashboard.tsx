@@ -109,7 +109,8 @@ export default function Dashboard() {
 
   if (error) {
     return (
-      <Page>
+      <Page className="space-y-5">
+        <div className="mx-auto max-w-md"><DailyVerse /></div>{/* the copy saved on this device still shows */}
         <Panel padded={false} className="mx-auto mt-10 max-w-md">
           <EmptyState icon={AlertTriangle} title="Today couldn't load" description={error}
             action={<Button variant="primary" icon={RotateCcw} onClick={load}>Try again</Button>} />

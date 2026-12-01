@@ -434,10 +434,14 @@ export interface ShoppingLine {
 export interface ShoppingSuggestion { item_id: number; name: string; quantity?: number | null; unit?: string | null; open_label?: string | null }
 
 export interface DailyVerse {
-  available: boolean; reference?: string; version?: string; verses?: { ref: string; text: string }[]
+  available: boolean; chosen?: string; reference?: string; version?: string; verses?: { ref: string; text: string }[]
 }
-/** Today's scripture from the offline Bible ({available: false} where it isn't installed). */
-export const getDailyVerse = () => api.get<DailyVerse>('/bible/daily').then(r => r.data)
+export interface BibleVersions { available: boolean; versions: { code: string; name: string }[]; chosen: string | null }
+/** Today's scripture from the offline Bible ({available: false} where it isn't installed), in the person's version. */
+export const getDailyVerse = (version?: string) =>
+  api.get<DailyVerse>('/bible/daily', { params: version ? { version } : undefined }).then(r => r.data)
+export const getBibleVersions = () => api.get<BibleVersions>('/bible/versions').then(r => r.data)
+export const setBibleVersion = (version: string) => api.put<{ chosen: string }>('/bible/version', { version }).then(r => r.data)
 export const getShopping = () => api.get<ShoppingLine[]>('/shopping/').then(r => r.data)
 export const getShoppingSuggestions = () => api.get<ShoppingSuggestion[]>('/shopping/suggestions').then(r => r.data)
 export const addShopping = (data: { name: string; amount?: string; note?: string; item_id?: number }) =>

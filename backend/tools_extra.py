@@ -12,7 +12,7 @@ from location_tree import tidy
 
 from diary_chat import DIARY_NAMES, DIARY_TOOLS
 from models import (CalendarEvent, Category, Chore, ChoreCompletion, FamilyMember, Item, Location, MealPlan,
-                    Recipe, ShoppingItem)
+                    Recipe, ShoppingItem, User)
 
 
 def _tool(name, description, params, required=None):
@@ -92,7 +92,7 @@ EXTRA_TOOLS = [
     # --- summary ---
     _tool("today_summary", "Today at a glance: events, dinner, chores, what's expiring, what's low, the shopping list.", {}),
 ]
-VERSIONS = "ESV (default), NKJV, KJV, BSB or ASV"
+VERSIONS = "ESV, NKJV, KJV, BSB or ASV; leave out to use the person's own chosen version"
 BIBLE_TOOLS = [   # offline: a SQLite copy on the server, so these work with no internet and on the local brain
     _tool("bible_lookup", "Look up Bible text by reference, offline. ALWAYS use this before quoting scripture; never "
           "quote from memory. Handles one verse, a range or a whole chapter ('John 3:16', '1 Cor 13:4-7', 'Psalm 23', "
@@ -131,14 +131,20 @@ async def run(name: str, args: dict, db, source: str):
         import bible
         import health_skills
         health_skills.note_call(name)   # the local-model check in agent.py looks for this
+        version = args.get("version")
+        if not version:   # the person's own version, when we know who's asking (web, or their linked Telegram chat)
+            from diary_chat import current_uid
+            uid = current_uid()
+            me = db.get(User, uid) if uid else None
+            version = me.bible_version if me else None
         try:
             ref = (args.get("reference") or "").strip()
             if name == "bible_search":
-                out = bible.search(args.get("words") or "", args.get("version"), args.get("book"), args.get("limit") or 8)
+                out = bible.search(args.get("words") or "", version, args.get("book"), args.get("limit") or 8)
             elif ref.lower() in ("daily", "today", "today's verse", "verse of the day", "daily verse"):
-                out = bible.daily(args.get("version"))
+                out = bible.daily(version)
             else:
-                out = bible.lookup(ref, args.get("version"))
+                out = bible.lookup(ref, version)
         except bible.BibleError as e:
             return str(e)
         bible.record(out)

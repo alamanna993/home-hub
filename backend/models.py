@@ -80,6 +80,7 @@ class User(Base):
     username = Column(String(100), unique=True, nullable=False)
     hashed_password = Column(String(200), nullable=False)
     role = Column(String(20), default="admin")          # admin | member (member can't touch settings)
+    bible_version = Column(String(10), nullable=True)   # this person's Bible version (verse of the day, Emerald)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

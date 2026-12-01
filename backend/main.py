@@ -39,7 +39,7 @@ app.include_router(diary.router)  # private per person; guards itself (the bot's
 app.include_router(media.public_router)  # photos are read by <img> tags, which can't send a login
 app.include_router(media.router, dependencies=[Depends(get_current_user)])
 app.include_router(msgraph_router.router)
-app.include_router(scripture.router, dependencies=[Depends(get_current_user)])
+app.include_router(scripture.router)  # each route signs the person in (their own version)
 
 
 def seed_defaults(db: Session):
@@ -153,6 +153,7 @@ def run_migrations():
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS image_source VARCHAR(20)"))
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS card_image_url VARCHAR(1000)"))
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS image_credit_url VARCHAR(1000)"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS bible_version VARCHAR(10)"))
         # Family meals in each person's food diary
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS nutrition JSON"))
         conn.execute(text("ALTER TABLE meal_plans ADD COLUMN IF NOT EXISTS nutrition JSON"))
