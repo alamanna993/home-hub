@@ -350,6 +350,40 @@ class FastingSession(Base):
     target_hours = Column(Float, nullable=False)
 
 
+class WorkoutEntry(Base):
+    """A workout in someone's private diary. Its calories count against what they ate that day."""
+    __tablename__ = "diary_workouts"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    day = Column(Date, nullable=False, index=True)
+    activity = Column(String(40), nullable=True)     # a key in workouts.ACTIVITIES; null for the person's own
+    custom_id = Column(Integer, ForeignKey("diary_custom_workouts.id", ondelete="SET NULL"), nullable=True)
+    name = Column(String(200), nullable=False)
+    minutes = Column(Float, nullable=False, default=30)
+    distance_km = Column(Float, nullable=True)
+    intensity = Column(String(10), nullable=True)    # easy | moderate | hard
+    met = Column(Float, nullable=True)
+    kcal = Column(Float, default=0)                  # active calories burned
+    kcal_edited = Column(Boolean, default=False)     # the person typed their own number
+    source = Column(String(10), default="preset")    # preset | custom | ai
+    notes = Column(String(300), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CustomWorkout(Base):
+    """A workout the person made themselves (their gym class, a game the kids play), reusable like My foods."""
+    __tablename__ = "diary_custom_workouts"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    met = Column(Float, nullable=False)
+    minutes = Column(Float, default=30)              # usual length
+    emoji = Column(String(16), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 class SavedFood(Base):
     """A food the person keeps for quick logging (their own recipes, usual snacks, a scanned product)."""
     __tablename__ = "diary_saved_foods"

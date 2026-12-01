@@ -97,17 +97,20 @@ def _next_month(d: date) -> date:
 
 
 def build_stats(kind: str, end: date, food_by_day: dict, water_by_day: dict, weights: list,
-                target: dict, first_day: date | None) -> dict:
+                target: dict, first_day: date | None, burned_by_day: dict | None = None) -> dict:
     """Summaries for a range.
 
     food_by_day  {date: {"kcal","protein","carbs","fat",...}} — only days with something logged
     water_by_day {date: ml}
     weights      [(date, kg)] oldest first
+    burned_by_day {date: active kcal from workouts}
     target       {"kcal","protein","carbs","fat","water"} (any may be None)
     """
     start, end, bucket = range_bounds(kind, end, first_day)
     days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    burned_by_day = burned_by_day or {}
     logged = [d for d in days if d in food_by_day]
+    burn = lambda d: burned_by_day.get(d, 0.0)  # noqa: E731
 
     # Buckets: each day, or each calendar month (average of the days that were logged)
     buckets = []
@@ -117,7 +120,8 @@ def build_stats(kind: str, end: date, food_by_day: dict, water_by_day: dict, wei
             buckets.append({"key": d.isoformat(), "label": d.isoformat(), "logged": bool(f),
                             "kcal": f["kcal"] if f else 0, "protein": f["protein"] if f else 0,
                             "carbs": f["carbs"] if f else 0, "fat": f["fat"] if f else 0,
-                            "water_ml": water_by_day.get(d, 0), "days_logged": 1 if f else 0})
+                            "water_ml": water_by_day.get(d, 0), "days_logged": 1 if f else 0,
+                            "burned": round(burn(d)), "net": round((f["kcal"] if f else 0) - burn(d))})
     else:
         cur = _month_start(start)
         while cur <= end:
@@ -128,7 +132,9 @@ def build_stats(kind: str, end: date, food_by_day: dict, water_by_day: dict, wei
             avg = lambda k: round(sum(food_by_day[d][k] for d in mdays) / n, 1) if n else 0
             buckets.append({"key": cur.isoformat(), "label": cur.isoformat(), "logged": n > 0,
                             "kcal": avg("kcal"), "protein": avg("protein"), "carbs": avg("carbs"), "fat": avg("fat"),
-                            "water_ml": round(sum(wdays) / len(wdays)) if wdays else 0, "days_logged": n})
+                            "water_ml": round(sum(wdays) / len(wdays)) if wdays else 0, "days_logged": n,
+                            "burned": round(sum(burn(d) for d in mdays) / n) if n else 0,
+                            "net": round(sum(food_by_day[d]["kcal"] - burn(d) for d in mdays) / n) if n else 0})
             cur = nxt
 
     n = len(logged)
@@ -139,7 +145,9 @@ def build_stats(kind: str, end: date, food_by_day: dict, water_by_day: dict, wei
     split = {k: round(100 * v / mk) if mk else 0 for k, v in macro_kcal.items()}
     water_days = [d for d in days if d in water_by_day]
     kt = target.get("kcal")
-    hit = [d for d in logged if on_target(food_by_day[d]["kcal"], kt)]
+    hit = [d for d in logged if on_target(food_by_day[d]["kcal"] - burn(d), kt)]   # net: workouts earn food back
+    active = [d for d in days if burn(d) > 0]
+    burned_total = round(sum(burn(d) for d in days))
     top = max(logged, key=lambda d: food_by_day[d]["kcal"], default=None)
     low = min(logged, key=lambda d: food_by_day[d]["kcal"], default=None)
 
@@ -155,6 +163,9 @@ def build_stats(kind: str, end: date, food_by_day: dict, water_by_day: dict, wei
         "summary": {
             "days_in_range": len(days), "days_logged": n, "total": totals, "average": avg_day,
             "split_pct": split, "days_on_target": len(hit),
+            "burned_total": burned_total, "active_days": len(active),
+            "avg_burned": round(burned_total / len(active)) if active else 0,
+            "avg_net": round(sum(food_by_day[d]["kcal"] - burn(d) for d in logged) / n) if n else 0,
             "avg_water_ml": round(sum(water_by_day[d] for d in water_days) / len(water_days)) if water_days else 0,
             "highest": {"day": top.isoformat(), "kcal": food_by_day[top]["kcal"]} if top else None,
             "lowest": {"day": low.isoformat(), "kcal": food_by_day[low]["kcal"]} if low else None,

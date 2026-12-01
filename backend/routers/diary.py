@@ -16,7 +16,8 @@ import diary_ai
 import nutrition as nu
 from auth import get_current_user
 from database import get_db
-from models import DiaryProfile, FastingSession, FoodEntry, SavedFood, SavedMeal, User, WaterEntry, WeightEntry
+from models import (CustomWorkout, DiaryProfile, FastingSession, FoodEntry, SavedFood, SavedMeal, User, WaterEntry,
+                    WeightEntry, WorkoutEntry)
 
 
 def diary_user(user: User = Depends(get_current_user)) -> User:
@@ -413,9 +414,14 @@ def day_summary(db: Session, user: User, day: date) -> dict:
     totals = nu.sum_entries(entries)
     meals = {m: nu.sum_entries([e for e in entries if e.meal == m]) for m in nu.MEALS}
     kt = target["kcal"]
+    workouts = (db.query(WorkoutEntry).filter(WorkoutEntry.user_id == user.id, WorkoutEntry.day == day)
+                .order_by(WorkoutEntry.created_at, WorkoutEntry.id).all())
+    burned = round(sum(w.kcal or 0 for w in workouts))
+    net = round(totals["kcal"] - burned)   # ate 300, burned 400: -100
     return {
         "day": day.isoformat(), "entries": [entry_to_dict(e) for e in entries], "totals": totals, "meals": meals,
-        "target": target, "remaining_kcal": round(kt - totals["kcal"]) if kt else None,
+        "workouts": [workout_to_dict(w) for w in workouts], "burned_kcal": burned, "net_kcal": net,
+        "target": target, "remaining_kcal": round(kt - net) if kt else None,
         "water_ml": sum(w.ml for w in water), "water": [{"id": w.id, "ml": w.ml} for w in water],
         "weight_kg": weight.kg if weight else None, "has_profile": p is not None,
         "units": (p.units if p else None) or "us",
@@ -449,8 +455,10 @@ def get_stats(range: str = Query("week", pattern="^(week|month|year|all)$"), end
     water_by_day = {d: int(ml or 0) for d, ml in water_rows}
     weights = [(w.day, w.kg) for w in db.query(WeightEntry).filter(WeightEntry.user_id == user.id)
                .order_by(WeightEntry.day).all()]
-    first = min(list(food_by_day) + list(water_by_day) + [d for d, _ in weights], default=None)
-    out = nu.build_stats(range, end, food_by_day, water_by_day, weights, _targets(p), first)
+    burned_by_day = {d: float(k or 0) for d, k in db.query(WorkoutEntry.day, func.sum(WorkoutEntry.kcal))
+                     .filter(WorkoutEntry.user_id == user.id).group_by(WorkoutEntry.day).all()}
+    first = min(list(food_by_day) + list(water_by_day) + [d for d, _ in weights] + list(burned_by_day), default=None)
+    out = nu.build_stats(range, end, food_by_day, water_by_day, weights, _targets(p), first, burned_by_day)
     out["streak"] = nu.streaks(set(food_by_day), _today())
     out["goal_weight_kg"] = p.goal_weight_kg if p else None
     return out
@@ -765,3 +773,206 @@ def log_saved_meal(meal_id: int, data: LogMealIn, user: User = Depends(diary_use
     for r in rows:
         db.refresh(r)
     return [entry_to_dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Workouts: calories burned come off what was eaten that day (worked out in code, editable by the person)
+import workouts as wk  # noqa: E402
+
+INTENSITIES = ("easy", "moderate", "hard")
+
+
+def workout_to_dict(w: WorkoutEntry) -> dict:
+    a = wk.BY_KEY.get(w.activity or "")
+    return {"id": w.id, "day": w.day.isoformat(), "activity": w.activity, "custom_id": w.custom_id, "name": w.name,
+            "emoji": (a or {}).get("emoji") or "💪", "minutes": w.minutes, "distance_km": w.distance_km,
+            "intensity": w.intensity, "met": w.met, "kcal": round(w.kcal or 0), "kcal_edited": bool(w.kcal_edited),
+            "source": w.source, "notes": w.notes}
+
+
+def custom_to_dict(c: CustomWorkout) -> dict:
+    return {"id": c.id, "name": c.name, "met": c.met, "minutes": c.minutes, "emoji": c.emoji or "💪"}
+
+
+def work_out(db: Session, uid: int, *, activity: Optional[str], custom_id: Optional[int], minutes: float,
+             distance_km: Optional[float], intensity: Optional[str]) -> dict:
+    """Name, MET and calories for a workout, from the built-in list or the person's own. Raises HTTPException."""
+    if not (1 <= minutes <= 24 * 60):
+        raise HTTPException(status_code=400, detail="Minutes should be between 1 and 1440")
+    if distance_km is not None and not (0 < distance_km <= 500):
+        raise HTTPException(status_code=400, detail="That distance doesn't look right")
+    weight = _latest_weight(db, uid)
+    if custom_id:
+        c = db.query(CustomWorkout).filter(CustomWorkout.id == custom_id, CustomWorkout.user_id == uid).first()
+        if not c:
+            raise HTTPException(status_code=404, detail="That workout isn't in your list")
+        return {"name": c.name, "met": c.met, "kcal": wk.kcal(c.met, weight, minutes), "activity": None,
+                "custom_id": c.id, "weight_assumed": not weight}
+    if activity not in wk.BY_KEY:
+        raise HTTPException(status_code=400, detail="Pick a workout from the list")
+    e = wk.estimate(activity, minutes, weight, intensity=intensity if intensity in INTENSITIES else None,
+                    distance_km=distance_km)
+    return {"name": e["name"], "met": e["met"], "kcal": e["kcal"], "activity": activity, "custom_id": None,
+            "weight_assumed": e["weight_assumed"], "speed_kmh": e.get("speed_kmh")}
+
+
+@router.get("/workouts/catalog")
+def workout_catalog(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    mine = db.query(CustomWorkout).filter(CustomWorkout.user_id == user.id).order_by(CustomWorkout.name).all()
+    recent_rows = (db.query(WorkoutEntry).filter(WorkoutEntry.user_id == user.id)
+                   .order_by(WorkoutEntry.created_at.desc()).limit(40).all())
+    recent, seen = [], set()
+    for r in recent_rows:   # the last few different things they did, newest first
+        key = ("c", r.custom_id) if r.custom_id else ("a", r.activity)
+        if key in seen or not (r.custom_id or r.activity):
+            continue
+        seen.add(key)
+        recent.append({"activity": r.activity, "custom_id": r.custom_id, "name": r.name, "minutes": r.minutes,
+                       "distance_km": r.distance_km, "intensity": r.intensity})
+        if len(recent) >= 6:
+            break
+    weight = _latest_weight(db, user.id)
+    return {"categories": wk.catalog(), "custom": [custom_to_dict(c) for c in mine], "recent": recent,
+            "weight_kg": weight, "weight_assumed": not weight}
+
+
+class WorkoutIn(BaseModel):
+    day: Optional[date] = None
+    activity: Optional[str] = None
+    custom_id: Optional[int] = None
+    minutes: float = 30
+    distance_km: Optional[float] = None
+    intensity: Optional[str] = None
+    kcal: Optional[float] = None       # sent only when the person typed their own number
+    notes: Optional[str] = None
+
+
+@router.post("/workouts/estimate")
+def estimate_workout(data: WorkoutIn, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    return work_out(db, user.id, activity=data.activity, custom_id=data.custom_id, minutes=data.minutes,
+                    distance_km=data.distance_km, intensity=data.intensity)
+
+
+def _kcal_in(v: Optional[float]) -> Optional[float]:
+    if v is None:
+        return None
+    if not (0 <= v <= 10000):
+        raise HTTPException(status_code=400, detail="Calories should be between 0 and 10000")
+    return round(v)
+
+
+@router.post("/workouts", status_code=201)
+def add_workout(data: WorkoutIn, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    day = _check_day(data.day or _today())
+    calc = work_out(db, user.id, activity=data.activity, custom_id=data.custom_id, minutes=data.minutes,
+                    distance_km=data.distance_km, intensity=data.intensity)
+    own = _kcal_in(data.kcal)
+    w = WorkoutEntry(user_id=user.id, day=day, activity=calc["activity"], custom_id=calc["custom_id"], name=calc["name"],
+                     minutes=data.minutes, distance_km=data.distance_km,
+                     intensity=data.intensity if data.intensity in INTENSITIES else None, met=calc["met"],
+                     kcal=own if own is not None else calc["kcal"], kcal_edited=own is not None and own != calc["kcal"],
+                     source="custom" if calc["custom_id"] else "preset", notes=(data.notes or "").strip()[:300] or None)
+    db.add(w)
+    db.commit()
+    db.refresh(w)
+    return workout_to_dict(w)
+
+
+class WorkoutPatch(BaseModel):
+    minutes: Optional[float] = None
+    distance_km: Optional[float] = None
+    clear_distance: bool = False
+    intensity: Optional[str] = None
+    kcal: Optional[float] = None
+    recalculate: bool = False          # drop a typed number and go back to the worked-out one
+    day: Optional[date] = None
+    notes: Optional[str] = None
+
+
+def _own_workout(db: Session, user: User, workout_id: int) -> WorkoutEntry:
+    w = db.query(WorkoutEntry).filter(WorkoutEntry.id == workout_id, WorkoutEntry.user_id == user.id).first()
+    if not w:
+        raise HTTPException(status_code=404, detail="Workout not found")
+    return w
+
+
+@router.patch("/workouts/{workout_id}")
+def change_workout(workout_id: int, data: WorkoutPatch, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    w = _own_workout(db, user, workout_id)
+    if data.minutes is not None:
+        w.minutes = data.minutes
+    if data.clear_distance:
+        w.distance_km = None
+    elif data.distance_km is not None:
+        w.distance_km = data.distance_km
+    if data.intensity is not None:
+        w.intensity = data.intensity if data.intensity in INTENSITIES else None
+    if data.day is not None:
+        w.day = _check_day(data.day)
+    if data.notes is not None:
+        w.notes = data.notes.strip()[:300] or None
+    own = _kcal_in(data.kcal)
+    if own is not None:
+        w.kcal, w.kcal_edited = own, True
+    if (w.activity or w.custom_id) and (data.recalculate or not w.kcal_edited):
+        # minutes or distance changed: the worked-out number follows (a typed number stays unless asked)
+        calc = work_out(db, user.id, activity=w.activity, custom_id=w.custom_id, minutes=w.minutes,
+                        distance_km=w.distance_km, intensity=w.intensity)
+        w.met = calc["met"]
+        if own is None:
+            w.kcal, w.kcal_edited = calc["kcal"], False
+    db.commit()
+    db.refresh(w)
+    return workout_to_dict(w)
+
+
+@router.delete("/workouts/{workout_id}", status_code=204)
+def delete_workout(workout_id: int, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    db.delete(_own_workout(db, user, workout_id))
+    db.commit()
+
+
+class CustomWorkoutIn(BaseModel):
+    name: str
+    met: Optional[float] = None
+    kcal_per_hour: Optional[float] = None   # easier to know than a MET: turned into one with their weight
+    minutes: float = 30
+    emoji: Optional[str] = None
+
+
+@router.get("/workouts/custom")
+def list_custom(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    return [custom_to_dict(c) for c in db.query(CustomWorkout).filter(CustomWorkout.user_id == user.id)
+            .order_by(CustomWorkout.name).all()]
+
+
+@router.post("/workouts/custom", status_code=201)
+def add_custom(data: CustomWorkoutIn, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    name = data.name.strip()[:200]
+    if not name:
+        raise HTTPException(status_code=400, detail="Give it a name")
+    if data.met is not None:
+        met = data.met
+    elif data.kcal_per_hour is not None:
+        weight = _latest_weight(db, user.id) or wk.DEFAULT_WEIGHT_KG
+        met = data.kcal_per_hour / weight + 1.0   # the inverse of (MET - 1) x kg x hours
+    else:
+        raise HTTPException(status_code=400, detail="Say how hard it is, or how many calories an hour it burns")
+    if not (1.0 <= met <= 25.0):
+        raise HTTPException(status_code=400, detail="That's more than any workout burns. Check the number.")
+    if not (1 <= data.minutes <= 1440):
+        raise HTTPException(status_code=400, detail="Minutes should be between 1 and 1440")
+    c = CustomWorkout(user_id=user.id, name=name, met=round(met, 2), minutes=data.minutes, emoji=(data.emoji or "")[:16] or None)
+    db.add(c)
+    db.commit()
+    db.refresh(c)
+    return custom_to_dict(c)
+
+
+@router.delete("/workouts/custom/{custom_id}", status_code=204)
+def delete_custom(custom_id: int, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    c = db.query(CustomWorkout).filter(CustomWorkout.id == custom_id, CustomWorkout.user_id == user.id).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="Not found")
+    db.delete(c)   # logged workouts keep their name and calories (custom_id is set to null)
+    db.commit()
