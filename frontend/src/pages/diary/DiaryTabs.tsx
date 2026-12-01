@@ -5,6 +5,7 @@ const TABS = [
   { id: '/diary', label: 'Today' },
   { id: '/diary/progress', label: 'Progress' },
   { id: '/diary/weight', label: 'Weight' },
+  { id: '/diary/fasting', label: 'Fasting' },
 ]
 
 /** The diary's own tabs, one per page, so the browser's back button and links just work. */

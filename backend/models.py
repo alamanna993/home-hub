@@ -318,6 +318,18 @@ class WeightEntry(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class FastingSession(Base):
+    """One fast, from the last bite to the first (times UTC). ended_at is empty while it is running."""
+    __tablename__ = "diary_fasts"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    started_at = Column(DateTime, nullable=False)
+    ended_at = Column(DateTime, nullable=True)
+    plan = Column(String(10), nullable=True)        # "16:8", or "custom"
+    target_hours = Column(Float, nullable=False)
+
+
 class SavedFood(Base):
     """A food the person keeps for quick logging (their own recipes, usual snacks, a scanned product)."""
     __tablename__ = "diary_saved_foods"

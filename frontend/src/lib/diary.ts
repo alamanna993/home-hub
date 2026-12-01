@@ -129,6 +129,29 @@ export function scaleHit(h: FoodHit, qty: number, by: 'serving' | 'g'): FoodBits
     fiber: r1(h.per100.fiber * k), sugar: r1(h.per100.sugar * k) }
 }
 
+// ---- fasting ---------------------------------------------------------------
+export interface Fast {
+  id: number; started_at: string; ended_at: string | null; plan: string | null
+  target_hours: number; hours: number; reached: boolean; goal_at: string
+}
+export interface FastingState {
+  now: string; plan: string; plans: Record<string, number>; active: Fast | null; history: Fast[]
+  summary: { completed_30d: number; fasts_30d: number; avg_hours_30d: number; longest_hours: number }
+}
+export const getFasting = () => api.get<FastingState>('/diary/fasting').then(r => r.data)
+export const startFast = (body: { plan?: string; hours?: number; started_at?: string }) => api.post<Fast>('/diary/fasting/start', body).then(r => r.data)
+export const stopFast = () => api.post<Fast>('/diary/fasting/stop').then(r => r.data)
+export const editFast = (id: number, body: { started_at?: string; ended_at?: string }) => api.patch<Fast>(`/diary/fasting/${id}`, body).then(r => r.data)
+export const deleteFast = (id: number) => api.delete(`/diary/fasting/${id}`)
+
+/** 13.4 -> "13h 24m" */
+export function hoursText(h: number) {
+  const m = Math.round(h * 60)
+  return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}` : `${m}m`
+}
+/** For a datetime-local input: a Date as local "YYYY-MM-DDTHH:MM" */
+export const toLocalInput = (d: Date) => `${ymd(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+
 // ---- dates ---------------------------------------------------------------
 export const ymd = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`

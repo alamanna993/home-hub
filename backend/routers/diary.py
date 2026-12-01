@@ -4,7 +4,7 @@ Private to each person: every query is filtered by the signed-in user, never by 
 and the bot's API key (which acts as admin) is refused outright."""
 import os
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -16,7 +16,7 @@ import diary_ai
 import nutrition as nu
 from auth import get_current_user
 from database import get_db
-from models import DiaryProfile, FoodEntry, SavedFood, SavedMeal, User, WaterEntry, WeightEntry
+from models import DiaryProfile, FastingSession, FoodEntry, SavedFood, SavedMeal, User, WaterEntry, WeightEntry
 
 
 def diary_user(user: User = Depends(get_current_user)) -> User:
@@ -438,6 +438,128 @@ def get_stats(range: str = Query("week", pattern="^(week|month|year|all)$"), end
     out["streak"] = nu.streaks(set(food_by_day), _today())
     out["goal_weight_kg"] = p.goal_weight_kg if p else None
     return out
+
+
+# ---------------------------------------------------------------------------
+# Intermittent fasting
+FAST_PLANS = {"12:12": 12, "14:10": 14, "16:8": 16, "18:6": 18, "20:4": 20, "24:0": 24}
+
+
+def _iso(dt: datetime | None) -> str | None:
+    return dt.isoformat() + "Z" if dt else None
+
+
+def fast_to_dict(f: FastingSession, now: datetime | None = None) -> dict:
+    end = f.ended_at or now or datetime.utcnow()
+    hours = max(0.0, (end - f.started_at).total_seconds() / 3600)
+    return {"id": f.id, "started_at": _iso(f.started_at), "ended_at": _iso(f.ended_at), "plan": f.plan,
+            "target_hours": f.target_hours, "hours": round(hours, 2), "reached": hours >= f.target_hours,
+            "goal_at": _iso(f.started_at + timedelta(hours=f.target_hours))}
+
+
+class FastStart(BaseModel):
+    plan: Optional[str] = None
+    hours: Optional[float] = None          # for a custom length
+    started_at: Optional[datetime] = None  # when the last meal was, if earlier than now (UTC)
+
+
+class FastPatch(BaseModel):
+    started_at: Optional[datetime] = None
+    ended_at: Optional[datetime] = None
+
+
+def _naive_utc(d: datetime) -> datetime:
+    from datetime import timezone
+    return d.astimezone(timezone.utc).replace(tzinfo=None) if d.tzinfo else d
+
+
+def _active_fast(db: Session, user_id: int) -> FastingSession | None:
+    return (db.query(FastingSession).filter(FastingSession.user_id == user_id, FastingSession.ended_at.is_(None))
+            .order_by(FastingSession.id.desc()).first())
+
+
+@router.get("/fasting")
+def get_fasting(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    now = datetime.utcnow()
+    p = db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first()
+    active = _active_fast(db, user.id)
+    done = (db.query(FastingSession).filter(FastingSession.user_id == user.id, FastingSession.ended_at.isnot(None))
+            .order_by(FastingSession.ended_at.desc()).limit(60).all())
+    hist = [fast_to_dict(f) for f in done]
+    month = [h for h in hist if h["ended_at"] and datetime.fromisoformat(h["ended_at"][:-1]) >= now - timedelta(days=30)]
+    return {
+        "now": _iso(now), "plan": (p.fasting_plan if p else None) or "16:8", "plans": FAST_PLANS,
+        "active": fast_to_dict(active, now) if active else None, "history": hist[:30],
+        "summary": {"completed_30d": sum(1 for h in month if h["reached"]), "fasts_30d": len(month),
+                    "avg_hours_30d": round(sum(h["hours"] for h in month) / len(month), 1) if month else 0,
+                    "longest_hours": max((h["hours"] for h in hist), default=0)},
+    }
+
+
+@router.post("/fasting/start", status_code=201)
+def start_fast(data: FastStart, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    if _active_fast(db, user.id):
+        raise HTTPException(status_code=409, detail="A fast is already running")
+    now = datetime.utcnow()
+    if data.plan in FAST_PLANS:
+        hours, plan = FAST_PLANS[data.plan], data.plan
+    elif data.hours and 1 <= data.hours <= 72:
+        hours, plan = float(data.hours), "custom"
+    else:
+        raise HTTPException(status_code=400, detail="Choose a plan, or a length between 1 and 72 hours")
+    started = _naive_utc(data.started_at) if data.started_at else now
+    if started > now + timedelta(minutes=5):
+        raise HTTPException(status_code=400, detail="The start time can't be in the future")
+    if started < now - timedelta(hours=72):
+        raise HTTPException(status_code=400, detail="That start time is too far back")
+    f = FastingSession(user_id=user.id, started_at=min(started, now), plan=plan, target_hours=hours)
+    db.add(f)
+    p = db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first()
+    if p and plan != "custom":
+        p.fasting_plan = plan
+    db.commit()
+    db.refresh(f)
+    return fast_to_dict(f)
+
+
+@router.post("/fasting/stop")
+def stop_fast(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    f = _active_fast(db, user.id)
+    if not f:
+        raise HTTPException(status_code=404, detail="No fast is running")
+    f.ended_at = datetime.utcnow()
+    db.commit()
+    db.refresh(f)
+    return fast_to_dict(f)
+
+
+@router.patch("/fasting/{fast_id}")
+def edit_fast(fast_id: int, data: FastPatch, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    f = db.query(FastingSession).filter(FastingSession.id == fast_id, FastingSession.user_id == user.id).first()
+    if not f:
+        raise HTTPException(status_code=404, detail="Not found")
+    now = datetime.utcnow()
+    start = _naive_utc(data.started_at) if data.started_at else f.started_at
+    end = _naive_utc(data.ended_at) if data.ended_at else f.ended_at
+    if start > now + timedelta(minutes=5) or (end and end > now + timedelta(minutes=5)):
+        raise HTTPException(status_code=400, detail="That time is in the future")
+    if end and end <= start:
+        raise HTTPException(status_code=400, detail="The fast has to end after it starts")
+    if (end or now) - start > timedelta(hours=96):
+        raise HTTPException(status_code=400, detail="A fast can't be longer than 4 days")
+    f.started_at, f.ended_at = start, end
+    db.commit()
+    db.refresh(f)
+    return fast_to_dict(f)
+
+
+@router.delete("/fasting/{fast_id}", status_code=204)
+def delete_fast(fast_id: int, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    f = db.query(FastingSession).filter(FastingSession.id == fast_id, FastingSession.user_id == user.id).first()
+    if not f:
+        raise HTTPException(status_code=404, detail="Not found")
+    db.delete(f)
+    db.commit()
 
 
 # ---------------------------------------------------------------------------
