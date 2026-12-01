@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, LogOut, Settings } from 'lucide-react'
+import { ChevronDown, LogOut, Settings, UserCog } from 'lucide-react'
 import { Menu, type MenuEntry } from './ui'
 import { useAuth } from '../hooks/useAuth'
 import { useThemeMenuItems } from './ThemeToggle'
@@ -17,7 +17,9 @@ export default function UserMenu({ compact }: { compact?: boolean }) {
   const items: MenuEntry[] = [
     { heading: <>Signed in as <span className="text-ink">{name}</span></> },
     ...(compact ? [{ separator: true } as const, { heading: 'Theme' }, ...themeItems] : []),
-    ...(isAdmin ? [{ separator: true } as const, { label: 'Settings', icon: Settings, onSelect: () => navigate('/settings') }] : []),
+    { separator: true },
+    { label: 'Your account', icon: UserCog, onSelect: () => navigate('/account') },
+    ...(isAdmin ? [{ label: 'Settings', icon: Settings, onSelect: () => navigate('/settings') }] : []),
     { separator: true },
     { label: 'Sign out', icon: LogOut, onSelect: () => { logout(); navigate('/login', { replace: true }) } },
   ]

@@ -2,10 +2,23 @@ import { createContext, useContext, useState, useEffect, ReactNode } from 'react
 import axios from 'axios'
 import { clearSession, resumeSession, storeSession, type SignedIn } from '../lib/session'
 
-interface AuthState { username: string | null; token: string | null; role: string | null }
+interface AuthState { username: string | null; token: string | null; role: string | null; mustChange: boolean }
+
+/** What the password step asks for next */
+export type PasswordStep =
+  | { kind: 'done'; data: SignedIn }
+  | { kind: 'code'; mfaToken: string }    // they have 2FA: enter the authenticator code
+  | { kind: 'setup'; mfaToken: string }   // 2FA is required and not set up yet
+
 interface AuthContext extends AuthState {
-  login: (username: string, password: string) => Promise<void>
-  /** Signs this device out on the server too, so it can't come back from its cookie */
+  /** The password step. Signs in only when no code is needed */
+  login: (username: string, password: string) => Promise<PasswordStep>
+  /** Store a finished sign-in (after the code or the 2FA setup step) */
+  signedIn: (data: SignedIn) => void
+  /** The temporary password was replaced */
+  changedPassword: () => void
+  /** Signs this device out on the server too, so it can't come back from its cookie. Through Cloudflare, also
+   *  signs out of Cloudflare (the page goes there). */
   logout: () => void
   isAuthenticated: boolean
   isAdmin: boolean
@@ -19,6 +32,7 @@ const fromStorage = (): AuthState => ({
   token: localStorage.getItem('hh_token'),
   username: localStorage.getItem('hh_user'),
   role: localStorage.getItem('hh_role'),
+  mustChange: localStorage.getItem('hh_must_change') === '1',
 })
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -31,25 +45,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [auth.token])
 
   // Each start: a fresh token for this device. Brings back a sign-in whose storage was cleared,
-  // moves old 7-day sign-ins onto a 6-month device session, and keeps the token's expiry current.
+  // moves old 7-day sign-ins onto a 6-month device session, keeps the token's expiry current, and
+  // through the Cloudflare tunnel signs in from the Cloudflare sign-in.
   useEffect(() => {
     resumeSession().then(r => {
-      if (r === null) { clearSession(); setAuth({ token: null, username: null, role: null }) }
-      else if (r !== 'offline') setAuth({ token: r.access_token, username: r.username, role: r.role || 'admin' })
+      if (r === null) { clearSession(); setAuth({ token: null, username: null, role: null, mustChange: false }) }
+      else if (r !== 'offline') setAuth({ token: r.access_token, username: r.username, role: r.role || 'admin', mustChange: !!r.must_change_password })
       setReady(true)
     })
   }, [])
 
-  async function login(username: string, password: string) {
+  function signedIn(data: SignedIn) {
+    storeSession(data)
+    setAuth({ token: data.access_token, username: data.username, role: data.role || 'admin', mustChange: !!data.must_change_password })
+  }
+
+  async function login(username: string, password: string): Promise<PasswordStep> {
     const form = new URLSearchParams()
     form.append('username', username)
     form.append('password', password)
-    const { data } = await axios.post<SignedIn>('/api/auth/login', form, {
+    const { data } = await axios.post('/api/auth/login', form, {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       withCredentials: true,
     })
-    storeSession(data)
-    setAuth({ token: data.access_token, username: data.username, role: data.role || 'admin' })
+    if (data.mfa_required) return { kind: 'code', mfaToken: data.mfa_token }
+    if (data.mfa_setup_required) return { kind: 'setup', mfaToken: data.mfa_token }
+    signedIn(data as SignedIn)
+    return { kind: 'done', data: data as SignedIn }
+  }
+
+  function changedPassword() {
+    localStorage.removeItem('hh_must_change')
+    setAuth(a => ({ ...a, mustChange: false }))
   }
 
   function logout() {
@@ -57,13 +84,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     fetch('/api/auth/logout', {
       method: 'POST', credentials: 'same-origin', keepalive: true,
       headers: token ? { Authorization: `Bearer ${token}` } : {},
-    }).catch(() => {})
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d?.logout_url) window.location.href = d.logout_url })   // Cloudflare's own sign-out
+      .catch(() => {})
     clearSession()
-    setAuth({ token: null, username: null, role: null })
+    setAuth({ token: null, username: null, role: null, mustChange: false })
   }
 
   return (
-    <Ctx.Provider value={{ ...auth, login, logout, ready, isAuthenticated: !!auth.token, isAdmin: (auth.role || 'admin') === 'admin' }}>
+    <Ctx.Provider value={{ ...auth, login, signedIn, changedPassword, logout, ready,
+      isAuthenticated: !!auth.token, isAdmin: (auth.role || 'admin') === 'admin' }}>
       {children}
     </Ctx.Provider>
   )

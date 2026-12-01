@@ -1,0 +1,17 @@
+import { Page, PageHeader } from '../components/ui'
+import { DevicesPanel, PasswordPanel, TwoFactorPanel } from '../components/AccountPanels'
+import { useAuth } from '../hooks/useAuth'
+
+/** Everyone's own sign-in settings: password, two-step sign-in and recovery codes, the linked Cloudflare email, and
+ *  their signed-in devices. (Admins manage other people's logins in Settings.) */
+export default function Account() {
+  const { username } = useAuth()
+  return (
+    <Page className="max-w-3xl space-y-4">
+      <PageHeader title="Your account" description={username ? `Signed in as ${username}` : undefined} />
+      <TwoFactorPanel />
+      <PasswordPanel />
+      <DevicesPanel />
+    </Page>
+  )
+}

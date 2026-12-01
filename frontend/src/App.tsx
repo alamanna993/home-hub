@@ -16,6 +16,7 @@ import Login from './pages/Login'
 
 // Pages load on first visit so the sign-in screen and shell stay small
 const Setup = lazy(() => import('./pages/Setup'))
+const Account = lazy(() => import('./pages/Account'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Inventory = lazy(() => import('./pages/Inventory'))
 const Locations = lazy(() => import('./pages/Locations'))
@@ -72,6 +73,7 @@ function AppLayout() {
               <Route path="/chat" element={<Chat />} />
               <Route path="/more" element={<More />} />
               <Route path="/settings" element={<Settings />} />
+              <Route path="/account" element={<Account />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
             </Suspense>

@@ -16,6 +16,13 @@ function attachToken(config: any) {
  *  only a device that is really signed out goes to the sign-in page. */
 async function onUnauthorized(error: any) {
   const config = error.config
+  // A temporary password (pick your own first), or a Cloudflare email nobody linked yet: the sign-in page explains
+  const code = error.response?.status === 403 ? error.response?.data?.detail?.code : null
+  if ((code === 'must_change_password' || code === 'cf_unlinked') && !window.location.pathname.startsWith('/login')) {
+    if (code === 'must_change_password') localStorage.setItem('hh_must_change', '1')
+    window.location.href = '/login'
+    return Promise.reject(error)
+  }
   const isAuthCall = /\/auth\/(login|resume|logout)/.test(config?.url || '')
   if (error.response?.status !== 401 || isAuthCall || window.location.pathname.startsWith('/login')) {
     return Promise.reject(error)
@@ -294,15 +301,37 @@ export const deleteFamilyMember = (id: number) =>
   api.delete(`/family/${id}`).then(r => r.data)
 
 // ---- Users (admin) ----
-export interface AppUser { id: number; username: string; role: 'admin' | 'member' }
+export interface AppUser {
+  id: number; username: string; role: 'admin' | 'member'
+  email: string | null; two_factor: boolean; must_change_password: boolean
+}
 
 export const getUsers = () => api.get<AppUser[]>('/auth/users').then(r => r.data)
 
-export const createUser = (data: { username: string; password: string; role: string }) =>
+export const createUser = (data: { username: string; password: string; role: string; email?: string }) =>
   api.post<AppUser>('/auth/users', data).then(r => r.data)
 
 export const deleteUser = (id: number) =>
   api.delete(`/auth/users/${id}`).then(r => r.data)
+export const updateUser = (id: number, data: { role?: string; email?: string }) =>
+  api.patch<AppUser>(`/auth/users/${id}`, data).then(r => r.data)
+export const resetUserPassword = (id: number, password: string, must_change: boolean) =>
+  api.post(`/auth/users/${id}/password`, { password, must_change }).then(r => r.data)
+export const resetUserTwoFactor = (id: number) => api.post(`/auth/users/${id}/reset-2fa`).then(r => r.data)
+
+/** Someone who got through the Cloudflare sign-in but isn't linked to a login yet */
+export interface PendingEmail { email: string; first_seen: string; last_seen: string; visits: number }
+export const getPendingEmails = () => api.get<PendingEmail[]>('/auth/cf-pending').then(r => r.data)
+export const linkPendingEmail = (email: string, user_id: number) =>
+  api.post('/auth/cf-pending/link', { email, user_id }).then(r => r.data)
+export const dismissPendingEmail = (email: string) => api.delete(`/auth/cf-pending/${encodeURIComponent(email)}`).then(r => r.data)
+
+// ---- Your own security ----
+export interface MySecurity { two_factor: boolean; recovery_codes_left: number; email: string | null; required: boolean }
+export const getMySecurity = () => api.get<MySecurity>('/auth/security').then(r => r.data)
+export const newRecoveryCodes = (password: string) =>
+  api.post<{ recovery_codes: string[] }>('/auth/security/recovery-codes', { password }).then(r => r.data.recovery_codes)
+export const setTwoFactorRequired = (required: boolean) => api.put('/auth/security/require', { required }).then(r => r.data)
 
 /** A phone, tablet or computer that is signed in (server times are UTC) */
 export interface SignedInDevice {

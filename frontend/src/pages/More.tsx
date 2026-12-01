@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { ChevronRight, LogOut, Monitor, Moon, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { ChevronRight, LogOut, Monitor, Moon, Settings as SettingsIcon, Sun, UserCog } from 'lucide-react'
 import { Page, PageHeader } from '../components/ui'
 import { HOUSEHOLD, DISPLAY_ITEM } from '../components/nav'
 import { useAuth } from '../hooks/useAuth'
@@ -17,7 +17,8 @@ export default function More() {
   const { username, isAdmin, logout } = useAuth()
   const { pref, setPref } = useTheme()
   const navigate = useNavigate()
-  const rows = [...HOUSEHOLD, DISPLAY_ITEM, ...(isAdmin ? [{ to: '/settings', label: 'Settings', icon: SettingsIcon }] : [])]
+  const rows = [...HOUSEHOLD, DISPLAY_ITEM, { to: '/account', label: 'Your account', icon: UserCog },
+    ...(isAdmin ? [{ to: '/settings', label: 'Settings', icon: SettingsIcon }] : [])]
 
   return (
     <Page className="max-w-xl">

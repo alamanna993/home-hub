@@ -1,10 +1,10 @@
 import { ReactNode, useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
-  CalendarSync, Check, Copy, Database, Download, Eye, EyeOff, MonitorSmartphone, Plus, Send,
-  SlidersHorizontal, Trash2, Users, Wrench,
+  CalendarSync, Check, Copy, Database, Download, Eye, EyeOff, Plus, Send,
+  SlidersHorizontal, Users, Wrench,
 } from 'lucide-react'
 import {
   Badge, Button, ConfirmDialog, Field, IconButton, Input, Page, PageHeader, Panel, Select, Tabs,
@@ -14,12 +14,11 @@ import CodexAccount from '../components/CodexAccount'
 import ModelSelect from '../components/ModelSelect'
 import StoragePathInput from '../components/StoragePathInput'
 import { useAuth } from '../hooks/useAuth'
+import LoginsAdmin from '../components/LoginsAdmin'
+import { DevicesPanel } from '../components/AccountPanels'
 import { useBrainStatus } from '../hooks/useBrainStatus'
-import {
-  createUser, deleteUser, errorText, getDevices, getUsers, signOutDevice, testBrain,
-  type AppUser, type Brain, type SignedInDevice,
-} from '../lib/api'
-import { cn, timeAgo } from '../lib/utils'
+import { errorText, testBrain, type Brain } from '../lib/api'
+import { cn } from '../lib/utils'
 
 // ---------------------------------------------------------------------------
 // Settings data: one list from GET /settings/, saved field by field
@@ -157,7 +156,7 @@ export default function Settings() {
             </p>
           </>}
           {section === 'storage' && <StorageSection />}
-          {section === 'logins' && <><UsersSection /><DevicesSection /><PasswordSection /></>}
+          {section === 'logins' && <><LoginsAdmin /><DevicesPanel /></>}
           {section === 'maintenance' && <MaintenanceSection />}
         </div>
       </div>
@@ -716,137 +715,6 @@ function StorageSection() {
           </dd>
         </dl>
       )}
-    </Panel>
-  )
-}
-
-function UsersSection() {
-  const [users, setUsers] = useState<AppUser[]>([])
-  const [form, setForm] = useState({ username: '', password: '', role: 'member' })
-  const [busy, setBusy] = useState(false)
-  const [removing, setRemoving] = useState<AppUser | null>(null)
-
-  const load = () => getUsers().then(setUsers).catch(() => {})
-  useEffect(() => { load() }, [])
-
-  async function add() {
-    if (!form.username.trim() || form.password.length < 6) { toast.error('Enter a username and a password of at least 6 characters'); return }
-    setBusy(true)
-    try {
-      await createUser(form)
-      toast.success(`${form.role === 'member' ? 'Member' : 'Admin'} login created`)
-      setForm({ username: '', password: '', role: 'member' }); load()
-    } catch (e) { toast.error(errorText(e, "Couldn't create that login")) } finally { setBusy(false) }
-  }
-
-  return (
-    <Panel title="Logins" description="Members can use everything except Settings. Good for kids' tablets or a kitchen display." padded={false}>
-      <ul className="divide-y divide-line border-b border-line">
-        {users.map(u => (
-          <li key={u.id} className="flex items-center gap-3 px-4 py-2.5">
-            <span className="flex-1 text-sm text-ink">{u.username}</span>
-            <Badge tone={u.role === 'admin' ? 'action' : 'neutral'}>{u.role === 'admin' ? 'Admin' : 'Member'}</Badge>
-            <IconButton icon={Trash2} label={`Delete ${u.username}`} size="sm" onClick={() => setRemoving(u)} />
-          </li>
-        ))}
-      </ul>
-      <form className="grid gap-3 p-4 sm:grid-cols-[1fr_1fr_8rem_auto] sm:items-end" onSubmit={e => { e.preventDefault(); add() }}>
-        <Field label="Username"><Input value={form.username} onChange={e => setForm(f => ({ ...f, username: e.target.value }))} autoComplete="off" /></Field>
-        <Field label="Password"><Input type="password" autoComplete="new-password" placeholder="6 or more characters" value={form.password}
-          onChange={e => setForm(f => ({ ...f, password: e.target.value }))} /></Field>
-        <Field label="Role">
-          <Select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))}>
-            <option value="member">Member</option><option value="admin">Admin</option>
-          </Select>
-        </Field>
-        <Button type="submit" variant="primary" icon={Plus} loading={busy}>Add login</Button>
-      </form>
-      <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} title={`Delete the login “${removing?.username}”?`}
-        description="They won't be able to sign in. Nothing else is deleted." confirmLabel="Delete login"
-        onConfirm={async () => {
-          try { await deleteUser(removing!.id); toast.success('Login deleted'); load() } catch (e) { toast.error(errorText(e)) }
-        }} />
-    </Panel>
-  )
-}
-
-function DevicesSection() {
-  const { logout } = useAuth()
-  const navigate = useNavigate()
-  const [devices, setDevices] = useState<SignedInDevice[] | null>(null)
-  const [removing, setRemoving] = useState<SignedInDevice | null>(null)
-
-  const load = () => getDevices().then(setDevices).catch(() => setDevices([]))
-  useEffect(() => { load() }, [])
-
-  async function signOut(d: SignedInDevice) {
-    try {
-      await signOutDevice(d.id)
-      if (d.current) { logout(); navigate('/login', { replace: true }); return }
-      toast.success(`Signed out ${d.device || 'that device'}`)
-      load()
-    } catch (e) { toast.error(errorText(e)) }
-  }
-
-  return (
-    <Panel title="Signed-in devices" padded={false}
-      description="A device stays signed in until it goes 6 months without being used. Sign one out if it's lost or no longer yours.">
-      {devices === null ? (
-        <p className="px-4 py-3 text-sm text-muted">Loading…</p>
-      ) : devices.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-muted">
-          No devices yet. Each phone, tablet and computer shows up here the next time it opens HomeHub.
-        </p>
-      ) : (
-        <ul className="divide-y divide-line">
-          {devices.map(d => (
-            <li key={d.id} className="flex min-h-14 items-center gap-3 px-4 py-2">
-              <MonitorSmartphone size={20} aria-hidden className="shrink-0 text-muted" />
-              <div className="min-w-0 flex-1">
-                <p className="flex items-center gap-2 truncate text-sm font-medium text-ink">
-                  {d.device || 'Unknown device'}
-                  {d.current && <Badge tone="action">This device</Badge>}
-                </p>
-                <p className="truncate text-xs text-muted">{d.username} · last used {timeAgo(d.last_used_at)}</p>
-              </div>
-              <Button size="sm" onClick={() => setRemoving(d)}>Sign out</Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)}
-        title={removing?.current ? 'Sign out this device?' : `Sign out ${removing?.device || 'this device'}?`}
-        description={removing?.current ? 'You will need to sign in again here.' : `${removing?.username} will need to sign in again on it.`}
-        confirmLabel="Sign out"
-        onConfirm={() => signOut(removing!)} />
-    </Panel>
-  )
-}
-
-function PasswordSection() {
-  const [pw, setPw] = useState({ current: '', next: '', confirm: '' })
-  const [busy, setBusy] = useState(false)
-  const mismatch = pw.confirm && pw.next !== pw.confirm ? "The new passwords don't match" : null
-
-  async function change() {
-    if (pw.next.length < 6) { toast.error('Use at least 6 characters'); return }
-    setBusy(true)
-    try {
-      await axios.post('/api/auth/change-password', { current_password: pw.current, new_password: pw.next })
-      toast.success('Password changed. Your other devices are signed out.'); setPw({ current: '', next: '', confirm: '' })
-    } catch (e) { toast.error(errorText(e, "Couldn't change the password")) } finally { setBusy(false) }
-  }
-
-  return (
-    <Panel title="Your password">
-      <form className="grid gap-3 sm:grid-cols-3 sm:items-start" onSubmit={e => { e.preventDefault(); change() }}>
-        <Field label="Current password"><Input type="password" autoComplete="current-password" value={pw.current} onChange={e => setPw(p => ({ ...p, current: e.target.value }))} /></Field>
-        <Field label="New password"><Input type="password" autoComplete="new-password" value={pw.next} onChange={e => setPw(p => ({ ...p, next: e.target.value }))} /></Field>
-        <Field label="Confirm new password" error={mismatch}><Input type="password" autoComplete="new-password" value={pw.confirm} onChange={e => setPw(p => ({ ...p, confirm: e.target.value }))} /></Field>
-        <div className="sm:col-span-3">
-          <Button type="submit" variant="primary" loading={busy} disabled={!pw.current || !pw.next || !pw.confirm || !!mismatch}>Change password</Button>
-        </div>
-      </form>
     </Panel>
   )
 }
