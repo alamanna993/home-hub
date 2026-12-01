@@ -248,7 +248,7 @@ async def on_undo_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     try:
         change_id = int(query.data.split("|", 1)[1])
-        result = await call_backend(f"/chat/undo/{change_id}", "POST", json={})
+        result = await call_backend(f"/chat/undo/{change_id}?chat_id={update.effective_chat.id}", "POST", json={})
         original = query.message.text if query.message else ""
         combined = f"{original}\n\n{result.get('reply', '↩️ Undone.')}".replace("**", "*")
         try:

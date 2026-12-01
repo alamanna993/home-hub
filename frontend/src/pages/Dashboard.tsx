@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
-  AlertTriangle, CalendarDays, Check, ChevronRight, RotateCcw, ShoppingCart, Sparkles, UtensilsCrossed,
+  AlertTriangle, Apple, CalendarDays, Check, ChevronRight, RotateCcw, ShoppingCart, Sparkles, UtensilsCrossed,
 } from 'lucide-react'
 import {
   completeChore, errorText, getChores, getEvents, getItems, getMeals, getRecipe, getShopping, mediaUrl, uncompleteChore,
@@ -14,6 +14,7 @@ import { useEmeraldChat } from '../hooks/useEmeraldChat'
 import { useAuth } from '../hooks/useAuth'
 import { cn, daysLeftText } from '../lib/utils'
 import { getUse24, formatTime } from '../lib/time'
+import { getDiaryDay, todayYmd, type DaySummary } from '../lib/diary'
 
 function ymd(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -34,6 +35,7 @@ export default function Dashboard() {
   const [items, setItems] = useState<Item[] | null>(null)
   const [shoppingCount, setShoppingCount] = useState<number | null>(null)
   const [dinnerRecipe, setDinnerRecipe] = useState<Recipe | null>(null)
+  const [diary, setDiary] = useState<DaySummary | null>(null)   // only for someone who has set up their own food diary
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(() => {
@@ -55,6 +57,7 @@ export default function Dashboard() {
       else setDinnerRecipe(null)
     }).catch(e => setError(e?.message || "Today couldn't load"))
   }, [])
+  useEffect(() => { getDiaryDay(todayYmd()).then(d => setDiary(d.has_profile ? d : null)).catch(() => setDiary(null)) }, [])
   useEffect(() => {
     load()
     const timer = setInterval(load, 60000)   // a shared screen stays current
@@ -255,6 +258,19 @@ export default function Dashboard() {
           </span>
           <ChevronRight size={18} aria-hidden className="text-muted" />
         </Link>
+        {diary && (
+          <Link to="/diary" className="flex min-h-16 items-center gap-3 rounded-panel border border-line bg-surface px-4 py-3 active:bg-ink/[0.04] sm:col-span-2">
+            <Apple size={22} aria-hidden className="text-action" />
+            <span className="flex-1">
+              <span className="block text-base font-medium text-ink">Your food diary</span>
+              <span className="block text-sm text-muted tnum">
+                {diary.remaining_kcal == null ? `${Math.round(diary.totals.kcal)} kcal eaten today`
+                  : diary.remaining_kcal >= 0 ? `${diary.remaining_kcal} kcal left today` : `${-diary.remaining_kcal} kcal over today`}
+              </span>
+            </span>
+            <ChevronRight size={18} aria-hidden className="text-muted" />
+          </Link>
+        )}
       </div>
     </Page>
   )

@@ -40,6 +40,12 @@ def resolve_source(raw: str, user: User, x_api_key: Optional[str]) -> str:
     return f"dashboard:{user.username}"[:100]
 
 
+def convo_key(source: str, chat_id: Optional[int]) -> str:
+    """The key a conversation is stored and undone under. A Telegram first name is not an identity (anyone can pick
+    any name), so a Telegram chat is told apart by its chat id too: nobody else's chat can read it back or undo it."""
+    return f"{source}#{chat_id}" if source.startswith("telegram:") and chat_id else source
+
+
 def _bind_diary(db: Session, user: User, x_api_key: Optional[str], chat_id: Optional[int]) -> None:
     """Whose private food diary this message may touch: the signed-in person on the web; on Telegram only a
     private chat that person linked themselves. Never a name."""
@@ -1012,15 +1018,16 @@ async def chat(req: ChatRequest, db: Session = Depends(get_db), user: User = Dep
     from llm import current_brain
     source = resolve_source(req.source, user, x_api_key)
     _bind_diary(db, user, x_api_key, req.chat_id)
-    history = recent_turns(db, source)
+    key = convo_key(source, req.chat_id)
+    history = recent_turns(db, key)
     req = req.model_copy(update={"source": source, "history": history})
-    with changes.recording(source, req.message) as cs_id:
+    with changes.recording(key, req.message) as cs_id:
         result = await _chat(req, db)
     result["brain"] = current_brain()  # which of Emerald's brains answered, if any
     card = changes.finish(db, cs_id)
     if card:
         result["changes"] = card
-    store_turn(db, source, req.message, result)
+    store_turn(db, key, req.message, result)
     return result
 
 
@@ -1055,8 +1062,18 @@ def clear_history(db: Session = Depends(get_db), user: User = Depends(get_curren
 
 
 @router.post("/undo/{changeset_id}")
-async def undo_changes(changeset_id: int, db: Session = Depends(get_db)):
+async def undo_changes(changeset_id: int, chat_id: Optional[int] = None, db: Session = Depends(get_db),
+                       user: User = Depends(get_current_user), x_api_key: Optional[str] = Header(None)):
     """Reverse everything one Emerald request changed."""
+    from auth import INTERNAL_API_KEY
+    from models import ChangeRow, ChangeSet
+    cs = db.query(ChangeSet).filter(ChangeSet.id == changeset_id).first()
+    if cs and db.query(ChangeRow).filter(ChangeRow.changeset_id == changeset_id, ChangeRow.table_name.like("diary_%")).first():
+        # Household changes can be undone by anyone at home; a private diary entry only by the person it belongs to
+        via_key = bool(x_api_key and x_api_key == INTERNAL_API_KEY)
+        mine = (bool(chat_id) and (cs.source or "").startswith("telegram:") and (cs.source or "").endswith(f"#{chat_id}")) if via_key             else cs.source == f"dashboard:{user.username}"
+        if not mine:
+            raise HTTPException(status_code=400, detail="I can't find that change anymore.")
     try:
         res = changes.undo(db, changeset_id)
     except changes.UndoError as e:
@@ -1355,7 +1372,8 @@ async def chat_photo(file: UploadFile = File(...), message: str = Form(""), sour
     disk_path = os.path.join(media.MEDIA_DIR, public_path.removeprefix("/media/"))
     from llm import current_brain
     import diary_chat
-    with changes.recording(src, f"Photo: {message[:60]}" if message else "Photo") as cs_id:
+    key = convo_key(src, chat_id)
+    with changes.recording(key, f"Photo: {message[:60]}" if message else "Photo") as cs_id:
         result = None
         if diary_chat.current_uid() and DIARY_PHOTO_RE.search(message or ""):   # "log this" / "lunch": a meal photo for the diary
             reply = await diary_chat.log_photo(db, diary_chat.current_uid(), disk_path, public_path, message)
@@ -1366,7 +1384,7 @@ async def chat_photo(file: UploadFile = File(...), message: str = Form(""), sour
     card = changes.finish(db, cs_id)
     if card:
         result["changes"] = card
-    store_turn(db, src, message or "Photo", result, user_meta={"image": public_path})
+    store_turn(db, key, message or "Photo", result, user_meta={"image": public_path})
     return result
 
 
