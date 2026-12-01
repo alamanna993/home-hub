@@ -37,6 +37,8 @@ estimates and give the day's total. For ANY health number (BMI, calories to main
 goal weight, heart rate zones, unit conversions) call diary_health_calc and pass on its answer; never work it out yourself.
 Be kind and never judge food or bodies. Don't encourage eating under 1200 kcal, crash diets, or weight loss for children
 and teens; suggest a doctor for medical questions. Health numbers are estimates, not medical advice.
+Exercise goes in the same diary with diary_log_workout (the app works out calories burned; never estimate them), and burned
+calories come off what they ate that day ("net"). Mention the net and what's left after logging.
 Never quote scripture from memory: look it up with bible_lookup or bible_search (they work offline), quote the text as
 returned, and name the book, chapter, verse and version.
 If nothing needs changing, just answer from the household snapshot below.
@@ -775,7 +777,22 @@ async def _local_with_net(provider: str, messages: list, model: str, db, source:
         logged = await diary_chat.log_text(db, uid, user_message)
         if logged:
             return logged
+    missed = health_skills.unconfirmed_logs(reply or "")
+    if missed:   # it logged the run (or the meal) but its reply doesn't say so: show what was actually logged
+        return "\n".join(missed)
     pending = [(n, a) for n, a in health_skills.water_weight_calls(user_message) if not health_skills.ran(n)]
+    workout = health_skills.workout_call(user_message)
+    if workout and not health_skills.ran("diary_log_workout"):
+        pending.append(workout)   # "I ran 2 miles in 20 minutes", answered without logging it
+    fast = health_skills.fasting_call(user_message)
+    if fast:
+        done_fast = health_skills.result_of("diary_fasting") or ""
+        ago = fast[1].get("started_hours_ago")
+        if not health_skills.ran("diary_fasting"):
+            pending.append(fast)   # "start a 16:8 fast", talked about but not started
+        elif fast[1]["action"] == "start" and ago and "beginning now" in done_fast:
+            # started, but "my last meal was 4 hours ago" was left out: start it from then
+            return f"{await diary_chat.backdate_fast(db, uid, float(ago))}"
     if pending:   # "I drank 16 oz of water and I weigh 154 lb" with only one (or neither) logged
         model_logged = health_skills.diary_written()   # its reply is about what it did log, so keep it
         done = [str(await diary_chat.run(name, args, db)) for name, args in pending]

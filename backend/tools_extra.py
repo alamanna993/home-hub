@@ -126,7 +126,10 @@ def _day(text: str | None) -> date | None:
 async def run(name: str, args: dict, db, source: str):
     if name in DIARY_NAMES:   # the person's private diary: who they are comes from the chat, never from a name
         import diary_chat
-        return await diary_chat.run(name, args, db)
+        out = await diary_chat.run(name, args, db)
+        import health_skills
+        health_skills.record_result(name, out)   # for the local-model check in agent.py
+        return out
     if name in ("bible_lookup", "bible_search"):
         import bible
         import health_skills

@@ -12,7 +12,7 @@ import time
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
-from models import DiaryProfile, FastingSession, FoodEntry, User, WaterEntry, WeightEntry
+from models import CustomWorkout, DiaryProfile, FastingSession, FoodEntry, User, WaterEntry, WeightEntry, WorkoutEntry
 import nutrition as nu
 from health_skills import HEALTH_NAMES, HEALTH_TOOLS
 
@@ -124,6 +124,13 @@ DIARY_TOOLS = [
           {"action": _S("start|stop|status"), "plan": _S("12:12|14:10|16:8|18:6|20:4|24:0 (start only)"),
            "hours": _N("custom length in hours (start only)"), "started_hours_ago": _N("when the last meal was, hours ago (start only)")},
           ["action"]),
+    _tool("diary_log_workout", PRIVATE + "Log exercise the person did (a run, walk, bike ride, gym session, class, sport, yard "
+          "work...). Calories burned are worked out by the app from the workout, time and their weight; never estimate them "
+          "yourself. Burned calories come off what they ate that day. Pass the activity in plain words.",
+          {"activity": _S("what they did, in their words: 'running', 'bike ride', 'yoga', 'pickleball'"),
+           "minutes": _N("how long, in minutes (convert hours)"), "distance": _N("how far, if they said"),
+           "distance_unit": _S("mi|km (default: the person's usual unit)"), "intensity": _S("easy|moderate|hard, if they said"),
+           "day": _S("YYYY-MM-DD; default today")}, ["activity"]),
 ] + HEALTH_TOOLS
 DIARY_NAMES = {t["function"]["name"] for t in DIARY_TOOLS}
 NEED_YOU = ("I can only use a personal food diary when I know exactly who you are. In HomeHub on the web, I do. On Telegram, "
@@ -173,8 +180,10 @@ def _left_line(db, uid: int, day: date) -> str:
     d = day_summary(db, SimpleNamespace(id=uid), day)
     t, kt = d["totals"], d["target"]["kcal"]
     line = f"{round(t['kcal'])} kcal so far (carbs {round(t['carbs'])} g, protein {round(t['protein'])} g, fat {round(t['fat'])} g)"
+    if d["burned_kcal"]:
+        line += f", {d['burned_kcal']} burned in workouts, net {d['net_kcal']}"
     if kt:
-        left = round(kt - t["kcal"])
+        left = d["remaining_kcal"]   # goal minus net: workouts earn food back
         line += f"; goal {kt}, " + (f"{left} left" if left >= 0 else f"{-left} over")
     return line
 
@@ -297,9 +306,11 @@ async def run(name: str, args: dict, db) -> str | dict:
             day = today if period == "today" else today - timedelta(days=1)
             from routers.diary import day_summary
             d = day_summary(db, SimpleNamespace(id=uid), day)
-            return {"day": d["day"], "totals": d["totals"], "goal": d["target"], "kcal_left": d["remaining_kcal"],
+            return {"day": d["day"], "eaten": d["totals"], "goal": d["target"], "kcal_left": d["remaining_kcal"],
+                    "burned_kcal": d["burned_kcal"], "net_kcal": d["net_kcal"],
                     "water_ml": d["water_ml"], "weight_kg": d["weight_kg"],
-                    "foods": [f"{e['meal']}: {e['name']} ({round(e['kcal'])} kcal)" for e in d["entries"]]}
+                    "foods": [f"{e['meal']}: {e['name']} ({round(e['kcal'])} kcal)" for e in d["entries"]],
+                    "workouts": [f"{w['name']} {round(w['minutes'])} min ({w['kcal']} kcal)" for w in d["workouts"]]}
         days = 7 if period == "week" else 30
         from sqlalchemy import func
         rows = (db.query(FoodEntry.day, func.sum(FoodEntry.kcal), func.sum(FoodEntry.protein), func.sum(FoodEntry.carbs), func.sum(FoodEntry.fat))
@@ -308,11 +319,17 @@ async def run(name: str, args: dict, db) -> str | dict:
         water = {d: int(ml or 0) for d, ml in db.query(WaterEntry.day, func.sum(WaterEntry.ml)).filter(
             WaterEntry.user_id == uid, WaterEntry.day > today - timedelta(days=days)).group_by(WaterEntry.day).all()}
         weights = [(w.day, w.kg) for w in db.query(WeightEntry).filter(WeightEntry.user_id == uid).order_by(WeightEntry.day).all()]
-        stats = nu.build_stats("week" if days == 7 else "month", today, by_day, water, weights, _targets(p), None)
+        burned = {d: float(k or 0) for d, k in db.query(WorkoutEntry.day, func.sum(WorkoutEntry.kcal)).filter(
+            WorkoutEntry.user_id == uid, WorkoutEntry.day > today - timedelta(days=days)).group_by(WorkoutEntry.day).all()}
+        stats = nu.build_stats("week" if days == 7 else "month", today, by_day, water, weights, _targets(p), None, burned)
         s = stats["summary"]
         return {"period": period, "days_logged": s["days_logged"], "average_per_logged_day": s["average"], "goal": stats["target"],
+                "workouts": {"active_days": s["active_days"], "burned_total": s["burned_total"], "avg_net_kcal": s["avg_net"]},
                 "split_percent": s["split_pct"], "days_on_target": s["days_on_target"], "avg_water_ml": s["avg_water_ml"],
                 "weight_change_kg": stats["weight"]["change"], "streak": nu.streaks(set(by_day), today)}
+
+    if name == "diary_log_workout":
+        return log_workout(db, p, args, today)
 
     if name == "diary_fasting":
         action = (args.get("action") or "status").lower()
@@ -351,6 +368,79 @@ async def run(name: str, args: dict, db) -> str | dict:
     return f"Unknown tool: {name}"
 
 
+async def backdate_fast(db, uid: int, hours: float) -> str:
+    """The running fast really began some hours ago (the person said when their last meal was)."""
+    from routers.diary import fast_to_dict
+    active = (db.query(FastingSession).filter(FastingSession.user_id == uid, FastingSession.ended_at.is_(None))
+              .order_by(FastingSession.id.desc()).first())
+    if not active:
+        return "No fast is running."
+    hours = min(max(hours, 0), 72)
+    active.started_at = datetime.utcnow() - timedelta(hours=hours)
+    db.commit()
+    f = fast_to_dict(active, datetime.utcnow())
+    return (f"Started a {active.target_hours:g}-hour fast ({active.plan}), counted from your last meal {hours:g} h ago: "
+            f"{f['hours']:.1f} h done, {max(active.target_hours - f['hours'], 0):.1f} h to go.")
+
+
+# ---------------------------------------------------------------------------
+# Workouts by chat: the activity is matched and the calories worked out in code (workouts.py), never by the model
+PACE_MIN_PER_KM = {"walk": 12.4, "run": 6.2, "bike": 3.1, "swim": 25.0, "row": 7.5}   # when only a distance is given
+
+
+def log_workout(db, p: DiaryProfile, args: dict, today: date) -> str:
+    import workouts as wk
+    from fastapi import HTTPException
+    from routers.diary import work_out
+    uid = p.user_id
+    said = str(args.get("activity") or "").strip()
+    if not said:
+        return "Missing required argument: activity"
+    us = (p.units or "us") == "us"
+    try:
+        dist = float(args["distance"]) if args.get("distance") not in (None, "") else None
+    except (TypeError, ValueError):
+        dist = None
+    unit = str(args.get("distance_unit") or ("mi" if us else "km")).lower()
+    km = (dist * wk.KM_PER_MI if unit.startswith("mi") else dist) if dist else None
+    # their own workouts first ("Tuesday boot camp"), then the built-in list
+    own = next((c for c in db.query(CustomWorkout).filter(CustomWorkout.user_id == uid).all()
+                if c.name.lower() in said.lower() or said.lower() in c.name.lower()), None)
+    hits = [] if own else wk.search(said)
+    if not own and not hits:
+        return (f"I don't have '{said}' in the workout list. Ask them what it's most like (walking, running, cycling, "
+                "gym, a class, a sport...) or they can add it as their own workout in the Food diary.")
+    a = hits[0] if hits else None
+    try:
+        minutes = float(args.get("minutes") or 0)
+    except (TypeError, ValueError):
+        minutes = 0
+    if not minutes and km and a and a.get("speed"):
+        minutes = round(km * PACE_MIN_PER_KM[a["speed"]])   # "I ran 2 miles": a typical pace
+    if not minutes:
+        minutes = own.minutes if own else 0
+    if not minutes:
+        return f"How long did they do {a['name'] if a else own.name} for? Ask, then log it with the minutes."
+    intensity = str(args.get("intensity") or "").lower()
+    day = _day_arg(args.get("day"), today)
+    try:
+        calc = work_out(db, uid, activity=None if own else a["key"], custom_id=own.id if own else None, minutes=minutes,
+                        distance_km=km if (a and a.get("distance")) else None,
+                        intensity=intensity if intensity in ("easy", "moderate", "hard") else None)
+    except HTTPException as e:
+        return str(e.detail)
+    db.add(WorkoutEntry(user_id=uid, day=day, activity=calc["activity"], custom_id=calc["custom_id"], name=calc["name"],
+                        minutes=minutes, distance_km=km if (a and a.get("distance")) else None,
+                        intensity=intensity if intensity in ("easy", "moderate", "hard") else None, met=calc["met"],
+                        kcal=calc["kcal"], source="ai"))
+    db.commit()
+    dist_txt = (f", {round(km / wk.KM_PER_MI, 2) if us else round(km, 2)} {'mi' if us else 'km'}" if km and a and a.get("distance") else "")
+    guess = " (I assumed a typical pace for the time)" if not args.get("minutes") and km else ""
+    weight_note = " (no weight logged yet, so I assumed 70 kg)" if calc.get("weight_assumed") else ""
+    return (f"Logged {calc['name']}, {round(minutes)} min{dist_txt}{guess}: about {calc['kcal']} kcal burned{weight_note}. "
+            f"Today: {_left_line(db, uid, day)}.")
+
+
 # ---------------------------------------------------------------------------
 # Reminders and the weekly recap (sent only to a person's own linked private chat)
 NUDGE_HOUR = 13        # nothing logged by 1 pm
@@ -382,13 +472,20 @@ def weekly_recap(db, p: DiaryProfile, today: date) -> str:
     kcals = [float(k or 0) for _, k in rows]
     avg = round(sum(kcals) / len(kcals))
     kt = p.kcal_target
-    on = sum(1 for k in kcals if nu.on_target(k, kt)) if kt else 0
+    burned = {d: float(k or 0) for d, k in db.query(WorkoutEntry.day, func.sum(WorkoutEntry.kcal)).filter(
+        WorkoutEntry.user_id == uid, WorkoutEntry.day >= start).group_by(WorkoutEntry.day).all()}
+    on = sum(1 for d, k in rows if nu.on_target(float(k or 0) - burned.get(d, 0), kt)) if kt else 0   # after workouts
     w = db.query(WeightEntry).filter(WeightEntry.user_id == uid, WeightEntry.day >= start).order_by(WeightEntry.day).all()
     line = f"📊 Your week: logged {len(rows)} of 7 days, averaging {avg} kcal a day" + (f" (goal {kt}), {on} days on target" if kt else "") + "."
     if len(w) > 1:
         ch = w[-1].kg - w[0].kg
         unit, mult = ("lb", 2.2046226) if (p.units or "us") == "us" else ("kg", 1)
         line += f" Weight {'down' if ch < 0 else 'up'} {abs(round(ch * mult, 1))} {unit}."
+    wk_rows = db.query(WorkoutEntry).filter(WorkoutEntry.user_id == uid, WorkoutEntry.day >= start).all()
+    if wk_rows:
+        days_active = len({r.day for r in wk_rows})
+        line += (f" {len(wk_rows)} workout{'s' if len(wk_rows) != 1 else ''} on {days_active} day{'s' if days_active != 1 else ''}, "
+                 f"{round(sum(r.kcal or 0 for r in wk_rows))} kcal burned. 💪")
     return line
 
 

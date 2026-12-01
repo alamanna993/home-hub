@@ -326,6 +326,12 @@ DIARY_RE = re.compile(
     r"\b(calories|kcal|macros|my (food )?diary|food diary|water intake|how am i doing|my weight|fasting|intermittent fast"
     r"|bmi|bmr|tdee|maintenance calories|calorie deficit|goal weight|ideal weight|healthy weight|body mass|how much protein|protein a day"
     r"|heart rate|(lose|gain|losing|gaining) \d+(\.\d+)? ?(lbs?|pounds?|kgs?|kilos?)|how much water)\b"
+    # workouts go into the same private diary
+    r"|^\s*(i|we)\s+(just\s+)?(ran|jogged|walked|biked|cycled|rode|swam|hiked|lifted|worked out|exercised|played|"
+    r"went (for )?(a )?(run|jog|walk|swim|hike|bike ride|ride))\b"
+    r"|\b(workout|work out|worked out|exercise|exercised|gym|jogging|yoga|pilates|hiit|treadmill|elliptical|peloton|"
+    r"spin class|calories burned|burned calories|burn calories)\b"
+    r"|\b\d+(\.\d+)?[\s-]*(mile|miles|km|k|minute|min)[\s-]+(run|jog|walk|hike|bike ride|ride|swim|workout)\b"
     r"|^\s*(i|we)\s+(just\s+)?(ate|had|drank|weigh(ed)?|am fasting)\b|\blog (my|a|the) (food|water|weight|breakfast|lunch|dinner|snack)\b", re.I)
 BIBLE_RE = re.compile(
     r"\b(bible|scripture|scriptures|verse of the day|daily verse|psalm|psalms|gospel|esv|nkjv|kjv)\b"

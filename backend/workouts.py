@@ -37,12 +37,12 @@ def _a(key, name, cat, emoji, met, *, aliases=(), speed=None, levels=None, dista
 
 ACTIVITIES = [
     # --- running & walking ---
-    _a("walk", "Walking", "walk_run", "🚶", 3.5, aliases=("walk", "stroll", "steps"), speed="walk",
+    _a("walk", "Walking", "walk_run", "🚶", 3.5, aliases=("walk", "walked", "walking", "stroll", "steps"), speed="walk",
        levels={"easy": 2.8, "moderate": 3.5, "hard": 5.0}),
     _a("walk_brisk", "Brisk walking", "walk_run", "🚶", 4.3, aliases=("brisk walk", "power walk", "fast walk"), speed="walk"),
     _a("walk_dog", "Walking the dog", "walk_run", "🐕", 3.0, aliases=("dog walk", "walked the dog"), speed="walk"),
-    _a("hike", "Hiking", "walk_run", "🥾", 6.0, aliases=("hike", "trail"), levels={"easy": 5.3, "moderate": 6.0, "hard": 7.8}, distance=True),
-    _a("run", "Running", "walk_run", "🏃", 9.8, aliases=("run", "ran", "jog", "jogging", "mile", "miles", "5k", "10k", "marathon"),
+    _a("hike", "Hiking", "walk_run", "🥾", 6.0, aliases=("hike", "hiked", "hiking", "trail"), levels={"easy": 5.3, "moderate": 6.0, "hard": 7.8}, distance=True),
+    _a("run", "Running", "walk_run", "🏃", 9.8, aliases=("run", "ran", "running", "jog", "jogged", "jogging", "mile", "miles", "5k", "10k", "marathon"),
        speed="run", levels={"easy": 8.3, "moderate": 9.8, "hard": 11.8}),
     _a("jog", "Jogging (easy)", "walk_run", "🏃", 7.0, aliases=("light jog",), speed="run"),
     _a("treadmill_walk", "Treadmill walking", "walk_run", "🚶", 3.8, aliases=("treadmill walk", "incline walk"), speed="walk"),
@@ -50,7 +50,7 @@ ACTIVITIES = [
     _a("stairs", "Climbing stairs", "walk_run", "🪜", 8.0, aliases=("stairs", "stair climbing", "steps up")),
     _a("sprints", "Sprint intervals", "walk_run", "⚡", 12.0, aliases=("sprints", "intervals")),
     # --- cycling ---
-    _a("bike", "Cycling (outdoors)", "cycling", "🚴", 8.0, aliases=("bike", "biking", "cycling", "cycle", "bike ride", "rode"),
+    _a("bike", "Cycling (outdoors)", "cycling", "🚴", 8.0, aliases=("bike", "biked", "biking", "cycling", "cycled", "cycle", "bike ride", "rode"),
        speed="bike", levels={"easy": 6.8, "moderate": 8.0, "hard": 10.0}),
     _a("bike_leisure", "Bike ride (leisurely)", "cycling", "🚲", 4.0, aliases=("leisure ride", "ride around"), speed="bike"),
     _a("mtb", "Mountain biking", "cycling", "🚵", 8.5, aliases=("mountain bike", "mtb", "trail ride"), levels={"easy": 6.8, "moderate": 8.5, "hard": 14.0}, distance=True),
@@ -59,7 +59,7 @@ ACTIVITIES = [
     _a("spin", "Spin class", "cycling", "🚴", 8.5, aliases=("spin", "spinning", "cycle class")),
     _a("ebike", "E-bike ride", "cycling", "🚲", 4.0, aliases=("e-bike", "ebike", "electric bike"), distance=True),
     # --- gym & strength ---
-    _a("weights", "Weightlifting", "gym", "🏋️", 3.5, aliases=("weights", "lifting", "lift", "strength", "resistance", "gym"),
+    _a("weights", "Weightlifting", "gym", "🏋️", 3.5, aliases=("weights", "lifting", "lifted", "lift", "strength", "resistance", "gym"),
        levels={"easy": 3.5, "moderate": 5.0, "hard": 6.0}),
     _a("circuit", "Circuit training", "gym", "🔁", 8.0, aliases=("circuit",)),
     _a("elliptical", "Elliptical", "gym", "🏃", 5.0, aliases=("elliptical", "cross trainer"), levels={"easy": 4.6, "moderate": 5.0, "hard": 6.8}),

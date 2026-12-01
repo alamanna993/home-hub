@@ -385,8 +385,11 @@ _CALLS: contextvars.ContextVar[list | None] = contextvars.ContextVar("health_cal
 
 # Only a plain "I ate / I had / I drank ..." or "log my ...": "plan tacos for dinner" is the family meal plan
 FOOD_LOG_RE = re.compile(r"^\s*(i|we)\s+(just\s+)?(ate|had|drank)\b|\blog (my|a|the|this)\b", re.I)
-NOT_FOOD_RE = re.compile(r"\b(water|weigh|weight|weigh-in|fast|fasting|meeting|appointment|call)\b", re.I)
+NOT_FOOD_RE = re.compile(r"\b(water|weigh|weight|weigh-in|fast|fasting|meeting|appointment|call|workout|run|walk|"
+                         r"ride|swim|hike|class|game|practice|session|minutes|miles)\b", re.I)
 _PACE_RE = re.compile(r"(\d+(?:\.\d+)?|a|one|half a|half) ?(lbs?|pounds?|kgs?|kilos?)\b(?: a| per)? ?week", re.I)
+_LEFT_RE = re.compile(r"\b(calories|kcal)\b.*\b(left|remaining|so far)\b|\b(left|remaining)\b.*\b(calories|kcal)\b|"
+                      r"\bhow many (calories|kcal) have (i|we) (had|eaten|burned)\b|\bwhat'?s my net\b", re.I)
 _ABOUT_A_FOOD = re.compile(r"\b(in|of) (a|an|the|one|this|that|\d)\b(?! (day|week|month))|\bcalories in\b", re.I)
 _ASK = [   # (what, pattern) for a personal question about the person themselves; first match wins
     ("time_to_goal", re.compile(r"\b(how long|when will i|how many weeks)\b.*\b(goal|goal weight|lose|gain)\b", re.I)),
@@ -403,6 +406,7 @@ _ASK = [   # (what, pattern) for a personal question about the person themselves
 def begin_turn(message: str) -> None:
     _MSG.set(message or "")
     _CALLS.set([])
+    _RESULTS.set([])
 
 
 def note_call(name: str) -> None:
@@ -433,6 +437,27 @@ def mentioned(food_name: str, message: str | None = None) -> bool:
     return any(_stem(w) in said_words for w in re.findall(r"[a-z]{3,}", (food_name or "").lower()))
 
 
+_RESULTS: contextvars.ContextVar[list | None] = contextvars.ContextVar("diary_results", default=None)
+
+
+def record_result(name: str, out) -> None:
+    res = _RESULTS.get()
+    if res is not None:
+        res.append((name, out))
+
+
+def unconfirmed_logs(reply: str) -> list[str]:
+    """What the diary logged this turn that the model's reply doesn't actually say (an 8B model sometimes logs a run and
+    then asks "Did you want me to log this workout?"). Checked by the calories number in each confirmation."""
+    out = []
+    for name, text in _RESULTS.get() or []:
+        if name in ("diary_log_workout", "diary_log_food") and isinstance(text, str) and text.startswith("Logged"):
+            m = re.search(r"(\d+) kcal", text)
+            if m and m.group(1) not in (reply or "").replace(",", ""):
+                out.append(text)
+    return out
+
+
 def ran(name: str) -> bool:
     return name in (_CALLS.get() or [])
 
@@ -461,6 +486,11 @@ def said(value) -> bool:
 def direct_answer(db, uid: int | None, message: str) -> str | None:
     """The answer, in the second person, to a personal health question the profile can answer on its own; None when
     it isn't one, or something the maths needs is missing (then the model asks for it)."""
+    if _LEFT_RE.search(message or "") and uid:
+        # "how many calories do I have left today?" is about today's diary, not the daily plan
+        from datetime import date as _date
+        import diary_chat
+        return f"Today: {diary_chat._left_line(db, uid, _date.today())}."
     if _ABOUT_A_FOOD.search(message or "") and not re.search(r"\b(lose|gain|maintain)\b", message or "", re.I):
         return None   # "how much protein is in a chicken breast" is about the food, not the person
     for what, rx in _ASK:
@@ -517,6 +547,78 @@ def water_weight_calls(message: str) -> list[tuple[str, dict]]:
         unit = (m.group(2) or "").lower()
         out.append(("diary_log_weight", {"weight": float(m.group(1)), **({"unit": "kg" if unit.startswith("k") else "lb"} if unit else {})}))
     return out
+
+
+WORKOUT_SAID_RE = re.compile(
+    r"^\s*(i|we)\s+(just\s+)?(ran|jogged|walked|biked|cycled|rode|swam|hiked|lifted|worked out|exercised|played|did|"
+    r"went (for )?(a )?|had (a )?)", re.I)
+_MIN_RE = re.compile(r"(\d+(?:\.\d+)?)[\s-]*(?:min|mins|minute|minutes)\b", re.I)
+_HOUR_RE = re.compile(r"(\d+(?:\.\d+)?|an|a|one|half an|half a)\s*(?:h|hr|hrs|hour|hours)\b", re.I)
+_DIST_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(mi|mile|miles|km|k|kilometers?|kilometres?)\b", re.I)
+
+
+def workout_call(message: str) -> tuple[str, dict] | None:
+    """'I ran 2 miles in 20 minutes', 'we walked for an hour', 'I did 30 minutes of yoga': the diary_log_workout call a
+    local model should have made. None unless it's clearly someone saying what they did, with a time or distance."""
+    import workouts as wk
+    msg = message or ""
+    if not WORKOUT_SAID_RE.search(msg) or "?" in msg:
+        return None
+    minutes = None
+    m = _MIN_RE.search(msg)
+    if m:
+        minutes = float(m.group(1))
+    h = _HOUR_RE.search(msg)
+    if h:
+        n = {"an": 1, "a": 1, "one": 1, "half an": 0.5, "half a": 0.5}.get(h.group(1).lower())
+        minutes = (minutes or 0) + 60 * (n if n is not None else float(h.group(1)))
+        if re.search(r"\b(hours?|hr)\s+and\s+a\s+half\b", msg, re.I):   # "an hour and a half"
+            minutes += 30
+    d = _DIST_RE.search(msg)
+    if not minutes and not d:
+        return None
+    if not wk.search(msg):
+        return None
+    args = {"activity": msg}
+    if minutes:
+        args["minutes"] = minutes
+    if d:
+        args["distance"] = float(d.group(1))
+        args["distance_unit"] = "mi" if d.group(2).lower().startswith("mi") else "km"
+    return "diary_log_workout", args
+
+
+FAST_START_RE = re.compile(r"\b(start|started|begin|began|starting|beginning)\b.*\bfast(ing)?\b|\bfast(ing)?\b.*\b(start|begin)", re.I)
+FAST_STOP_RE = re.compile(r"\b(end|ended|stop|stopped|break|broke|finish|finished|ending|stopping)\b.*\bfast(ing)?\b", re.I)
+_PLAN_RE = re.compile(r"\b(12:12|14:10|16:8|18:6|20:4|24:0|omad)\b", re.I)
+_AGO_RE = re.compile(r"(\d+(?:\.\d+)?|an|a|one|two|three|four|five|six)\s*(?:h|hr|hrs|hours?)\s+ago\b", re.I)
+_WORDN = {"an": 1, "a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+
+
+def fasting_call(message: str) -> tuple[str, dict] | None:
+    """'start a 16:8 fast, my last meal was 4 hours ago' / 'end my fast': the diary_fasting call, or None."""
+    msg = message or ""
+    if "?" in msg:
+        return None
+    if FAST_STOP_RE.search(msg):
+        return "diary_fasting", {"action": "stop"}
+    if not FAST_START_RE.search(msg):
+        return None
+    args: dict = {"action": "start"}
+    p = _PLAN_RE.search(msg)
+    if p:
+        args["plan"] = "24:0" if p.group(1).lower() == "omad" else p.group(1)
+    a = _AGO_RE.search(msg)
+    if a:
+        args["started_hours_ago"] = _WORDN.get(a.group(1).lower()) or float(a.group(1))
+    return "diary_fasting", args
+
+
+def result_of(name: str) -> str | None:
+    for n, out in reversed(_RESULTS.get() or []):
+        if n == name:
+            return out if isinstance(out, str) else None
+    return None
 
 
 def plain_question(message: str) -> bool:
