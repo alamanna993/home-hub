@@ -5,11 +5,13 @@ import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, Droplets, MoreHorizontal
 import { Badge, Button, Dialog, EmptyState, IconButton, Input, Menu, Page, PageHeader, Panel, Skeleton } from '../../components/ui'
 import { CalorieRing, MacroBars } from '../../components/diary/charts'
 import FoodSheet from '../../components/diary/FoodSheet'
+import WorkoutSheet from '../../components/diary/WorkoutSheet'
 import DiaryTabs from './DiaryTabs'
 import { errorText, mediaUrl } from '../../lib/api'
 import {
   addDays, addWater, copyEntries, dayLabel, deleteEntry, deleteWater, getDiaryDay, MEALS, mlToOz, ozToMl, round,
-  saveMeal, showWater, todayYmd, type DaySummary, type FoodEntry, type Meal,
+  deleteWorkout, saveMeal, showDistance, showMinutes, showWater, todayYmd, type DaySummary, type FoodEntry, type Meal,
+  type WorkoutEntry,
 } from '../../lib/diary'
 import { cn } from '../../lib/utils'
 
@@ -19,6 +21,7 @@ export default function DiaryDay() {
   const [data, setData] = useState<DaySummary | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sheet, setSheet] = useState<{ meal: Meal; editing: FoodEntry | null } | null>(null)
+  const [workout, setWorkout] = useState<{ editing: WorkoutEntry | null } | null>(null)
   const [customWater, setCustomWater] = useState('')
   const [savingMeal, setSavingMeal] = useState<Meal | null>(null)
   const [mealName, setMealName] = useState('')
@@ -47,6 +50,9 @@ export default function DiaryDay() {
       toast.success(e.source === 'plan' ? `Removed ${e.name}. It won't be added back.` : `Removed ${e.name}`)
       load()
     } catch (err) { toast.error(errorText(err)) }
+  }
+  async function removeWorkout(w: WorkoutEntry) {
+    try { await deleteWorkout(w.id); toast.success(`Removed ${w.name}`); load() } catch (err) { toast.error(errorText(err)) }
   }
   async function copyFrom(meal: Meal) {
     try {
@@ -89,13 +95,15 @@ export default function DiaryDay() {
         <div className="space-y-4">
           <Panel>
             <div className="flex flex-col items-center gap-5 sm:flex-row sm:gap-8">
-              <CalorieRing eaten={data.totals.kcal} target={data.target.kcal} />
+              <CalorieRing eaten={data.net_kcal} target={data.target.kcal} />
               <div className="w-full min-w-0 flex-1 space-y-4">
-                <dl className="grid grid-cols-3 text-center sm:text-left">
-                  {[['Eaten', round(data.totals.kcal)], ['Goal', data.target.kcal ?? '—'], ['Left', data.remaining_kcal == null ? '—' : Math.max(0, data.remaining_kcal)]].map(([k, v]) => (
+                <dl className="grid grid-cols-4 text-center sm:text-left">
+                  {[['Eaten', round(data.totals.kcal)], ['Burned', round(data.burned_kcal)], ['Net', round(data.net_kcal)],
+                    ['Left', data.remaining_kcal == null ? '—' : Math.max(0, data.remaining_kcal)]].map(([k, v]) => (
                     <div key={k as string}><dt className="text-xs text-muted">{k}</dt><dd className="tnum text-xl font-semibold text-ink">{v}</dd></div>
                   ))}
                 </dl>
+                {data.target.kcal != null && <p className="text-xs text-muted tnum">Goal {data.target.kcal} kcal · net is what you ate minus your workouts</p>}
                 <MacroBars totals={data.totals} target={{ carbs: data.target.carbs, protein: data.target.protein, fat: data.target.fat }} />
               </div>
             </div>
@@ -144,6 +152,32 @@ export default function DiaryDay() {
             )
           })}
 
+          <Panel title="Exercise" description={data.workouts.length ? `${round(data.burned_kcal)} kcal burned` : undefined} padded={false}
+            actions={<Button size="sm" icon={Plus} onClick={() => setWorkout({ editing: null })}>Add</Button>}>
+            {data.workouts.length === 0 ? (
+              <p className="px-4 py-3 text-ui text-muted">No workouts yet. Walks, runs, bike rides, sports and classes all count against what you eat.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {data.workouts.map(w => (
+                  <li key={w.id} className="flex items-center gap-3 px-4 py-2.5">
+                    <span aria-hidden className="w-7 shrink-0 text-center text-xl">{w.emoji}</span>
+                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setWorkout({ editing: w })}>
+                      <p className="truncate font-medium text-ink">{w.name}</p>
+                      <p className="truncate text-ui text-muted tnum">
+                        {[showMinutes(w.minutes), showDistance(w.distance_km, units), w.intensity && !w.distance_km ? w.intensity : null,
+                          w.kcal_edited ? 'your number' : null].filter(Boolean).join(' · ')}
+                      </p>
+                    </button>
+                    <span className="tnum shrink-0 text-sm font-medium text-ink">−{round(w.kcal)}</span>
+                    <Menu label={`More for ${w.name}`} trigger={<IconButton icon={MoreHorizontal} label={`More for ${w.name}`} size="sm" />}
+                      items={[{ label: 'Change', onSelect: () => setWorkout({ editing: w }) },
+                        { separator: true }, { label: 'Remove', danger: true, onSelect: () => removeWorkout(w) }]} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+
           <Panel title="Water" description={`${showWater(data.water_ml, units)} of ${showWater(waterTarget, units)}`}
             actions={lastWater && <Button size="sm" variant="ghost" icon={Undo2} onClick={undoWater}>Undo</Button>}>
             <div className="mb-3 h-3 overflow-hidden rounded-full bg-ink/[0.08]" role="img"
@@ -184,6 +218,7 @@ export default function DiaryDay() {
       </Dialog>
 
       <FoodSheet open={!!sheet} onClose={() => setSheet(null)} day={day} meal={sheet?.meal ?? 'snack'} editing={sheet?.editing ?? null} onSaved={load} />
+      <WorkoutSheet open={!!workout} onClose={() => setWorkout(null)} day={day} units={units} editing={workout?.editing ?? null} onSaved={load} />
     </Page>
   )
 }

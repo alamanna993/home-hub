@@ -206,6 +206,6 @@ def catalog() -> list[dict]:
     """The presets grouped by category, for the workout sheet."""
     out = []
     for key, label in CATEGORIES:
-        items = [{k: a[k] for k in ("key", "name", "emoji", "met", "distance", "levels")} for a in ACTIVITIES if a["category"] == key]
+        items = [{k: a[k] for k in ("key", "name", "emoji", "met", "distance", "levels", "aliases")} for a in ACTIVITIES if a["category"] == key]
         out.append({"key": key, "label": label, "activities": items})
     return out

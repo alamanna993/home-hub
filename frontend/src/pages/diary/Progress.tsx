@@ -44,6 +44,7 @@ export default function Progress() {
   }
   const kcal = useMemo(() => stats?.buckets.map(b => ({ key: b.key, value: b.kcal, label: parseYmd(b.key).toLocaleDateString(undefined, stats.bucket === 'month' ? { month: 'long', year: 'numeric' } : { month: 'short', day: 'numeric' }), logged: b.logged })) ?? [], [stats])
   const water = useMemo(() => stats?.buckets.map(b => ({ key: b.key, value: b.water_ml, label: parseYmd(b.key).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), logged: b.water_ml > 0 })) ?? [], [stats])
+  const burned = useMemo(() => stats?.buckets.map(b => ({ key: b.key, value: b.burned, label: parseYmd(b.key).toLocaleDateString(undefined, stats.bucket === 'month' ? { month: 'long', year: 'numeric' } : { month: 'short', day: 'numeric' }), logged: b.burned > 0 })) ?? [], [stats])
   const s = stats?.summary
   const empty = !!stats && s!.days_logged === 0
 
@@ -61,7 +62,7 @@ export default function Progress() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Tile icon={Flame} label="Avg calories" value={s.days_logged ? round(s.average.kcal) : '—'} sub={stats.target.kcal ? `goal ${stats.target.kcal}` : 'per day logged'} />
             <Tile icon={UtensilsCrossed} label="Days logged" value={`${s.days_logged}/${s.days_in_range}`} />
-            <Tile icon={Target} label="On target" value={s.days_logged ? s.days_on_target : '—'} sub={s.days_logged ? 'days within your goal' : undefined} />
+            <Tile icon={Target} label="On target" value={s.days_logged ? s.days_on_target : "—"} sub={s.days_logged ? "days within your goal, after workouts" : undefined} />
             <Tile icon={Trophy} label="Streak" value={`${stats.streak.current} day${stats.streak.current === 1 ? '' : 's'}`} sub={`best ${stats.streak.best}`} />
           </div>
 
@@ -94,6 +95,19 @@ export default function Progress() {
                 </ul>
               </Panel>
             </>
+          )}
+
+          {s.active_days > 0 && (
+            <Panel title="Exercise"
+              description={`${round(s.burned_total)} kcal burned over ${s.active_days} active day${s.active_days === 1 ? '' : 's'} · ${round(s.avg_burned)} kcal on an active day`}>
+              <BarSeries data={burned} unit=" kcal" tone="bg-honey" labelFor={labelFor} className="pt-5" />
+              {s.days_logged > 0 && (
+                <p className="mt-3 text-ui text-muted tnum">
+                  Net on average {round(s.avg_net)} kcal a day logged (eaten {round(s.average.kcal)} minus workouts)
+                  {stats.target.kcal ? ` · goal ${stats.target.kcal}` : ''}
+                </p>
+              )}
+            </Panel>
           )}
 
           {s.avg_water_ml > 0 && (

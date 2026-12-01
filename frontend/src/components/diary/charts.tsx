@@ -6,12 +6,12 @@ export function CalorieRing({ eaten, target, size = 168 }: { eaten: number; targ
   const stroke = 14
   const r = (size - stroke) / 2
   const c = 2 * Math.PI * r
-  const frac = target ? Math.min(eaten / target, 1) : 0
+  const frac = target ? Math.max(0, Math.min(eaten / target, 1)) : 0   // "eaten" is net of workouts, so it can be below 0
   const over = !!target && eaten > target
   const left = target ? Math.round(target - eaten) : null
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}
-      role="img" aria-label={target ? `${Math.round(eaten)} of ${target} calories eaten, ${left! >= 0 ? `${left} left` : `${-left!} over`}` : `${Math.round(eaten)} calories eaten`}>
+      role="img" aria-label={target ? `${Math.round(eaten)} of ${target} calories so far (eaten minus workouts), ${left! >= 0 ? `${left} left` : `${-left!} over`}` : `${Math.round(eaten)} calories so far`}>
       <svg width={size} height={size} className="-rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-ink/[0.08]" />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} strokeLinecap="round"

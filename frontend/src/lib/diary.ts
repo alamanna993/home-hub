@@ -39,6 +39,7 @@ export type EntryInput = Pick<FoodEntry, 'day' | 'meal' | 'name'> &
 
 export interface DaySummary {
   day: string; entries: FoodEntry[]; totals: Totals; meals: Record<Meal, Totals>
+  workouts: WorkoutEntry[]; burned_kcal: number; net_kcal: number   // net = eaten - burned
   target: Targets; remaining_kcal: number | null
   water_ml: number; water: { id: number; ml: number }[]
   weight_kg: number | null; has_profile: boolean; units: Units
@@ -47,6 +48,7 @@ export interface DaySummary {
 export interface Bucket {
   key: string; label: string; logged: boolean
   kcal: number; protein: number; carbs: number; fat: number; water_ml: number; days_logged: number
+  burned: number; net: number
 }
 export type StatsRange = 'week' | 'month' | 'year' | 'all'
 export interface Stats {
@@ -57,6 +59,7 @@ export interface Stats {
     total: Omit<Totals, 'fiber' | 'sugar'>; average: Omit<Totals, 'fiber' | 'sugar'>
     split_pct: { protein: number; carbs: number; fat: number }
     days_on_target: number; avg_water_ml: number
+    burned_total: number; active_days: number; avg_burned: number; avg_net: number
     highest: { day: string; kcal: number } | null; lowest: { day: string; kcal: number } | null
   }
   weight: { points: { day: string; kg: number }[]; first: number | null; last: number | null; change: number | null }
@@ -191,3 +194,51 @@ export const cmToFtIn = (cm: number) => { const t = Math.round(cm / 2.54); retur
 export const ftInToCm = (ft: number, inch: number) => Math.round((ft * 12 + inch) * 2.54)
 
 export const round = (n: number | null | undefined) => (n == null ? 0 : Math.round(n))
+
+// ---- workouts --------------------------------------------------------------
+export type Intensity = 'easy' | 'moderate' | 'hard'
+export interface WorkoutActivity {
+  key: string; name: string; emoji: string; met: number; distance: boolean; aliases: string[]
+  levels: Record<Intensity, number> | null
+}
+export interface CustomWorkout { id: number; name: string; met: number; minutes: number; emoji: string }
+export interface RecentWorkout {
+  activity: string | null; custom_id: number | null; name: string; minutes: number
+  distance_km: number | null; intensity: Intensity | null
+}
+export interface WorkoutCatalog {
+  categories: { key: string; label: string; activities: WorkoutActivity[] }[]
+  custom: CustomWorkout[]; recent: RecentWorkout[]; weight_kg: number | null; weight_assumed: boolean
+}
+export interface WorkoutEntry {
+  id: number; day: string; activity: string | null; custom_id: number | null; name: string; emoji: string
+  minutes: number; distance_km: number | null; intensity: Intensity | null; met: number | null
+  kcal: number; kcal_edited: boolean; source: 'preset' | 'custom' | 'ai'; notes: string | null
+}
+export interface WorkoutInput {
+  day?: string; activity?: string | null; custom_id?: number | null; minutes: number
+  distance_km?: number | null; intensity?: Intensity | null; kcal?: number | null; notes?: string | null
+}
+export interface WorkoutEstimate { name: string; met: number; kcal: number; weight_assumed: boolean; speed_kmh?: number | null }
+
+export const getWorkoutCatalog = () => api.get<WorkoutCatalog>('/diary/workouts/catalog').then(r => r.data)
+export const estimateWorkout = (body: WorkoutInput) => api.post<WorkoutEstimate>('/diary/workouts/estimate', body).then(r => r.data)
+export const addWorkout = (body: WorkoutInput) => api.post<WorkoutEntry>('/diary/workouts', body).then(r => r.data)
+export const updateWorkout = (id: number, body: Partial<WorkoutInput> & { recalculate?: boolean; clear_distance?: boolean }) =>
+  api.patch<WorkoutEntry>(`/diary/workouts/${id}`, body).then(r => r.data)
+export const deleteWorkout = (id: number) => api.delete(`/diary/workouts/${id}`)
+export const addCustomWorkout = (body: { name: string; met?: number; kcal_per_hour?: number; minutes?: number; emoji?: string }) =>
+  api.post<CustomWorkout>('/diary/workouts/custom', body).then(r => r.data)
+export const deleteCustomWorkout = (id: number) => api.delete(`/diary/workouts/custom/${id}`)
+
+export const KM_PER_MI = 1.609344
+/** "2.5 mi" / "4 km" for the person's units */
+export function showDistance(km: number | null | undefined, units: Units): string {
+  if (!km) return ''
+  const v = units === 'us' ? km / KM_PER_MI : km
+  return `${Math.round(v * 100) / 100} ${units === 'us' ? 'mi' : 'km'}`
+}
+export function showMinutes(m: number): string {
+  const h = Math.floor(m / 60), r = Math.round(m % 60)
+  return h ? `${h} h${r ? ` ${r} min` : ''}` : `${r} min`
+}
