@@ -25,14 +25,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import Base, engine
-from models import (CalendarEvent, Category, Chore, ChoreCompletion, ChangeRow, ChangeSet, FamilyMember,
-                    Item, Location, MealPlan, Recipe, ShoppingItem)
+from models import (CalendarEvent, Category, Chore, ChoreCompletion, ChangeRow, ChangeSet, FamilyMember, FastingSession,
+                    FoodEntry, Item, Location, MealPlan, Recipe, ShoppingItem, WaterEntry, WeightEntry)
 
 logger = logging.getLogger("homehub-changes")
 
 UNDO_WINDOW = timedelta(hours=24)
 TRACKED = (Item, Location, Category, FamilyMember, CalendarEvent, MealPlan, Chore, ChoreCompletion,
-           Recipe, ShoppingItem)
+           Recipe, ShoppingItem, FoodEntry, WaterEntry, WeightEntry, FastingSession)
 _BY_TABLE = {m.__tablename__: m for m in TRACKED}
 _CURRENT: contextvars.ContextVar[int | None] = contextvars.ContextVar("homehub_changeset", default=None)
 _IGNORED_ALONE = {"updated_at"}   # a touch of updated_at isn't a change worth undoing
@@ -176,10 +176,11 @@ def finish(db: Session, cs_id: int) -> dict | None:
 # ---------------------------------------------------------------------------
 _NAME_FIELD = {"items": "name", "locations": "name", "categories": "name", "family_members": "name",
                "calendar_events": "title", "meal_plans": "title", "chores": "title", "recipes": "title",
-               "shopping_items": "name"}
+               "shopping_items": "name", "diary_entries": "name"}
 _NOUN = {"items": "", "locations": "location ", "categories": "category ", "family_members": "",
          "calendar_events": "event ", "meal_plans": "meal ", "chores": "chore ", "recipes": "recipe ",
-         "shopping_items": ""}
+         "shopping_items": "", "diary_entries": "in your diary: "}
+_FIXED = {"diary_water": "water in your diary", "diary_weights": "a weigh-in", "diary_fasts": "a fast"}
 
 
 def describe(db: Session, cs_id: int) -> dict:
@@ -208,7 +209,7 @@ def describe(db: Session, cs_id: int) -> dict:
             model = _BY_TABLE[r.table_name]
             obj = db.query(model).filter(model.id == r.pk).first()
             name = getattr(obj, _NAME_FIELD.get(r.table_name, "id"), None) if obj else None
-        label = f"{_NOUN.get(r.table_name, '')}{name or '#' + str(r.pk)}".strip()
+        label = _FIXED.get(r.table_name) or f"{_NOUN.get(r.table_name, '')}{name or '#' + str(r.pk)}".strip()
         if r.op == "create":
             lines.append(f"Added {label}")
         elif r.op == "delete":

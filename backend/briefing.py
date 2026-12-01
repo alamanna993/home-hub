@@ -145,8 +145,44 @@ async def send_telegram(db: Session, text: str) -> dict:
     return {"sent": sent, "error": error}
 
 
+async def send_to_chat(db: Session, chat_id: str, text: str) -> bool:
+    """One Telegram message to one chat (a person's own linked chat). True when it was sent."""
+    token = _setting(db, "telegram_bot_token")
+    if not token or not str(chat_id).lstrip("-").isdigit():
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            r = await client.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": int(chat_id), "text": text})
+            return r.status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+async def diary_reminders(db: Session, now: datetime | None = None) -> int:
+    """Each person's own food-diary reminders, to their own linked private chat only (never the shared briefing)."""
+    import diary_chat
+    from models import DiaryProfile
+    now = now or datetime.now()
+    sent = 0
+    for p in db.query(DiaryProfile).filter(DiaryProfile.telegram_chat_id.isnot(None), DiaryProfile.reminders.isnot(False)).all():
+        for key, text in diary_chat.nudge_texts(db, p, now):
+            marker = f"diary_{key}_{p.user_id}"
+            if _setting(db, marker) == now.date().isoformat():
+                continue
+            _set(db, marker, now.date().isoformat())   # mark first: a crash must not mean a double send
+            if await send_to_chat(db, p.telegram_chat_id, text):
+                sent += 1
+            else:
+                _set(db, marker, "")   # couldn't send: try again next minute inside the window
+    return sent
+
+
 async def tick(db: Session) -> None:
     """Called every minute: send today's briefing once, at or shortly after the chosen time."""
+    try:
+        await diary_reminders(db)
+    except Exception:  # noqa: BLE001 — a reminder problem must never stop the morning briefing
+        logger.exception("Diary reminders failed")
     if _setting(db, "briefing_enabled", "true") != "true":
         return
     now = datetime.now()

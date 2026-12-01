@@ -188,6 +188,7 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         result = await call_backend("/chat/", "POST", {
             "message": update.message.text,
             "source": chat_source(update),
+            "chat_id": update.effective_chat.id,   # lets Emerald find your private food diary once you have linked this chat
         })
         await send_result(update.message, result)
     except Exception as e:
@@ -204,7 +205,8 @@ async def on_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         blob = bytes(await tg_file.download_as_bytearray())
         result = await call_backend("/chat/photo", "POST",
                                     files={"file": ("photo.jpg", blob, "image/jpeg")},
-                                    data={"message": update.message.caption or "", "source": chat_source(update)})
+                                    data={"message": update.message.caption or "", "source": chat_source(update),
+                                          "chat_id": str(update.effective_chat.id)})
         await send_result(update.message, result)
     except Exception as e:
         await update.message.reply_text(f"❌ I couldn't read that photo: {e}")

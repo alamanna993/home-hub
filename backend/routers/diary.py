@@ -78,7 +78,7 @@ def profile_to_dict(p: DiaryProfile, weight: float | None) -> dict:
         "goal": p.goal or "maintain", "goal_weight_kg": p.goal_weight_kg, "pace_kg_week": p.pace_kg_week or 0.5,
         "kcal_target": p.kcal_target, "protein_g": p.protein_g, "carbs_g": p.carbs_g, "fat_g": p.fat_g,
         "water_ml": p.water_ml or 2000, "fasting_plan": p.fasting_plan, "reminders": p.reminders is not False,
-        "chat_name": p.chat_name,
+        "chat_name": p.chat_name, "telegram_linked": bool(p.telegram_chat_id),
     }
 
 
@@ -438,6 +438,24 @@ def get_stats(range: str = Query("week", pattern="^(week|month|year|all)$"), end
     out["streak"] = nu.streaks(set(food_by_day), _today())
     out["goal_weight_kg"] = p.goal_weight_kg if p else None
     return out
+
+
+# ---------------------------------------------------------------------------
+# Telegram: tie one private chat to this person's diary (so Emerald there can log for them)
+@router.post("/telegram/link-code")
+def telegram_link_code(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    import diary_chat
+    if not db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first():
+        raise HTTPException(status_code=400, detail="Set up your food diary first")
+    return {"code": diary_chat.new_link_code(user.id), "minutes": diary_chat.CODE_MINUTES}
+
+
+@router.delete("/telegram", status_code=204)
+def telegram_unlink(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    p = db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first()
+    if p:
+        p.telegram_chat_id = None
+        db.commit()
 
 
 # ---------------------------------------------------------------------------

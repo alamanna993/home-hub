@@ -24,6 +24,8 @@ class ChatRequest(BaseModel):
     context: Optional[dict] = None
     # Filled in by the server from the stored conversation (never trusted from the client)
     history: Optional[list[dict]] = None
+    # Telegram only: the private chat this came from (used to find that person's food diary once they've linked it)
+    chat_id: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------
@@ -36,6 +38,15 @@ def resolve_source(raw: str, user: User, x_api_key: Optional[str]) -> str:
     if x_api_key and x_api_key == INTERNAL_API_KEY:
         return (raw or "bot")[:100]
     return f"dashboard:{user.username}"[:100]
+
+
+def _bind_diary(db: Session, user: User, x_api_key: Optional[str], chat_id: Optional[int]) -> None:
+    """Whose private food diary this message may touch: the signed-in person on the web; on Telegram only a
+    private chat that person linked themselves. Never a name."""
+    import diary_chat
+    from auth import INTERNAL_API_KEY
+    via_key = bool(x_api_key and x_api_key == INTERNAL_API_KEY)
+    diary_chat.bind(diary_chat.resolve_uid(db, user, via_key, chat_id))
 
 
 def credited_person(db: Session, source: str) -> Optional[str]:
@@ -305,6 +316,10 @@ LINK_FILLER = {"save", "add", "import", "grab", "get", "this", "that", "recipe",
 CANNED_WORD_RE = re.compile(r"\b(canned|tinned|cans? of|tins? of)\b", re.I)
 # Talk about cans that isn't simply adding some ("which cans expire soon?", "the beans are canned") belongs to
 # the tool agent: the quick parser knows nothing about them. ("can" alone is also a verb, so only these forms.)
+DIARY_RE = re.compile(
+    r"\b(calories|kcal|macros|my (food )?diary|food diary|water intake|how am i doing|my weight|fasting|intermittent fast)\b"
+    r"|^\s*(i|we)\s+(just\s+)?(ate|had|drank|weigh(ed)?|am fasting)\b|\blog (my|a|the) (food|water|weight|breakfast|lunch|dinner|snack)\b", re.I)
+DIARY_PHOTO_RE = re.compile(r"\b(log|ate|eating|eat|had|breakfast|lunch|dinner|snack|calories|kcal|macros|diary)\b", re.I)
 CANNED_TOPIC_RE = re.compile(r"\b(canned|tinned|jarred|cans)\b", re.I)
 
 
@@ -996,6 +1011,7 @@ async def chat(req: ChatRequest, db: Session = Depends(get_db), user: User = Dep
                x_api_key: Optional[str] = Header(None)):
     from llm import current_brain
     source = resolve_source(req.source, user, x_api_key)
+    _bind_diary(db, user, x_api_key, req.chat_id)
     history = recent_turns(db, source)
     req = req.model_copy(update={"source": source, "history": history})
     with changes.recording(source, req.message) as cs_id:
@@ -1091,12 +1107,21 @@ async def _chat(req: ChatRequest, db: Session) -> dict:
             return resolved
         PENDING.pop(req.source, None)  # not an answer — drop the question and process normally
 
+    import diary_chat
+    linked = diary_chat.try_link(db, req.message, req.chat_id, req.source)
+    if linked:   # a Telegram chat being tied to one person's private food diary
+        return {"reply": linked, "action": "diary_link"}
+
     link = recipe_link_in(req.message)
     if link:
         return await save_recipe_from_link(req, db, link)
 
     if is_recipe_paste(req.message):
         return await save_recipe_from_chat(req, db)
+
+    # Food, water, weight and fasting talk belongs to the tool agent (the person's private diary)
+    if diary_chat.current_uid() and DIARY_RE.search(req.message):
+        return await conversational_reply(req, db, {"action": "unknown"})
 
     # The quick parser only knows inventory; anything about the shopping list belongs to the tool agent
     if SHOPPING_RE.search(req.message):
@@ -1314,11 +1339,12 @@ def resolve_photo_recipe(pending: dict, choice: str, source: str, db: Session) -
 
 @router.post("/photo")
 async def chat_photo(file: UploadFile = File(...), message: str = Form(""), source: str = Form(""),
-                     db: Session = Depends(get_db), user: User = Depends(get_current_user),
+                     chat_id: Optional[int] = Form(None), db: Session = Depends(get_db), user: User = Depends(get_current_user),
                      x_api_key: Optional[str] = Header(None)):
     import os
     from routers import media
     src = resolve_source(source, user, x_api_key)
+    _bind_diary(db, user, x_api_key, chat_id)
     data = await file.read()
     if len(data) > media.MAX_BYTES:
         raise HTTPException(status_code=413, detail="That photo is larger than 15 MB.")
@@ -1328,8 +1354,14 @@ async def chat_photo(file: UploadFile = File(...), message: str = Form(""), sour
         raise HTTPException(status_code=400, detail=str(e))
     disk_path = os.path.join(media.MEDIA_DIR, public_path.removeprefix("/media/"))
     from llm import current_brain
+    import diary_chat
     with changes.recording(src, f"Photo: {message[:60]}" if message else "Photo") as cs_id:
-        result = await handle_photo(db, src, disk_path, public_path, message)
+        result = None
+        if diary_chat.current_uid() and DIARY_PHOTO_RE.search(message or ""):   # "log this" / "lunch": a meal photo for the diary
+            reply = await diary_chat.log_photo(db, diary_chat.current_uid(), disk_path, public_path, message)
+            result = {"reply": reply, "action": "diary"} if reply else None
+        if result is None:
+            result = await handle_photo(db, src, disk_path, public_path, message)
     result["brain"] = current_brain()
     card = changes.finish(db, cs_id)
     if card:

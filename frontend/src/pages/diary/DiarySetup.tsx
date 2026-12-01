@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Button, Field, Input, Page, PageHeader, Panel, Select, Skeleton } from '../../components/ui'
 import { errorText } from '../../lib/api'
+import TelegramPanel from '../../components/diary/TelegramPanel'
 import {
   cmToFtIn, ftInToCm, getDiaryProfile, mlToOz, ozToMl, parseWeight, saveDiaryProfile, showWeight, suggestTargets, weightUnit,
   type Activity, type DiaryProfile, type Goal, type Suggestion, type Units,
@@ -205,6 +206,8 @@ export default function DiarySetup() {
             </button>
           )}
         </Panel>
+
+        {existing && <TelegramPanel profile={existing} />}
 
         <p className="text-xs text-muted">These are estimates for general guidance, not medical advice. If you have a health condition, or want to change your eating a lot, check with a doctor first.</p>
         <div className="flex justify-end gap-2">

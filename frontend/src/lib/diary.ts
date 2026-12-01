@@ -17,8 +17,9 @@ export interface DiaryProfile {
   goal_weight_kg: number | null; pace_kg_week: number
   kcal_target: number | null; protein_g: number | null; carbs_g: number | null; fat_g: number | null
   water_ml: number; fasting_plan: string | null; reminders: boolean; chat_name: string | null
+  telegram_linked: boolean
 }
-export type ProfileInput = Partial<Omit<DiaryProfile, 'age'>>
+export type ProfileInput = Partial<Omit<DiaryProfile, 'age' | 'telegram_linked'>>
 export interface Suggestion {
   goal: Goal; age: number; maintenance_kcal: number; kcal_target: number
   protein_g: number; carbs_g: number; fat_g: number; water_ml: number; floored: boolean
@@ -138,6 +139,8 @@ export interface FastingState {
   now: string; plan: string; plans: Record<string, number>; active: Fast | null; history: Fast[]
   summary: { completed_30d: number; fasts_30d: number; avg_hours_30d: number; longest_hours: number }
 }
+export const telegramLinkCode = () => api.post<{ code: string; minutes: number }>('/diary/telegram/link-code').then(r => r.data)
+export const telegramUnlink = () => api.delete('/diary/telegram')
 export const getFasting = () => api.get<FastingState>('/diary/fasting').then(r => r.data)
 export const startFast = (body: { plan?: string; hours?: number; started_at?: string }) => api.post<Fast>('/diary/fasting/start', body).then(r => r.data)
 export const stopFast = () => api.post<Fast>('/diary/fasting/stop').then(r => r.data)

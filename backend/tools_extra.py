@@ -10,6 +10,7 @@ from sqlalchemy import func
 
 from location_tree import tidy
 
+from diary_chat import DIARY_NAMES, DIARY_TOOLS
 from models import (CalendarEvent, Category, Chore, ChoreCompletion, FamilyMember, Item, Location, MealPlan,
                     Recipe, ShoppingItem)
 
@@ -91,8 +92,9 @@ EXTRA_TOOLS = [
     # --- summary ---
     _tool("today_summary", "Today at a glance: events, dinner, chores, what's expiring, what's low, the shopping list.", {}),
 ]
+EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS
 EXTRA_NAMES = {t["function"]["name"] for t in EXTRA_TOOLS}
-READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary"}
+READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary", "diary_summary"}
 
 
 def _as_list(value) -> list[str]:
@@ -110,6 +112,9 @@ def _day(text: str | None) -> date | None:
 
 
 async def run(name: str, args: dict, db, source: str):
+    if name in DIARY_NAMES:   # the person's private diary: who they are comes from the chat, never from a name
+        import diary_chat
+        return await diary_chat.run(name, args, db)
     from routers import recipes as rx
     from routers import shopping as sh
 

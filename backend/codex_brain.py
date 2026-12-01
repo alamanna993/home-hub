@@ -69,6 +69,10 @@ def _bridge_args(source: str, call_log: str) -> list[str]:
     import changes
     cs_id = changes.current_id()
     cs_env = f", HOMEHUB_CHANGESET={_toml(str(cs_id))}" if cs_id else ""
+    from diary_chat import current_uid
+    uid = current_uid()   # whose private food diary this chat may use (none = nobody's)
+    if uid:
+        cs_env += f", HOMEHUB_DIARY_UID={_toml(str(uid))}"
     return [
         "-c", f"mcp_servers.homehub.command={_toml(sys.executable)}",
         "-c", f"mcp_servers.homehub.args={_toml([os.path.join(BACKEND_DIR, 'mcp_tools.py')])}",
