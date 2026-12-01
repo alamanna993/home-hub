@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CheckCircle2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Button, Field, Input, Page, PageHeader, Panel, Select, Skeleton } from '../../components/ui'
@@ -41,7 +42,8 @@ export default function DiarySetup() {
   const [goalWeight, setGoalWeight] = useState('')
   const [pace, setPace] = useState(0.5)
   const [t, setT] = useState({ kcal: '', protein: '', carbs: '', fat: '', water: '' })
-  const [touched, setTouched] = useState(false)    // the person typed their own numbers: stop overwriting them
+  const [touched, setTouched] = useState(false)    // true = "I'll set my own"; false = worked out from the answers
+  const savedKcal = useRef<number | null>(null)     // an existing plan that matches the suggestion stays on "work them out"
   const [sug, setSug] = useState<Suggestion | null>(null)
   const [sugError, setSugError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -56,7 +58,7 @@ export default function DiarySetup() {
         if (p.goal_weight_kg) setGoalWeight(showWeight(p.goal_weight_kg, p.units))
         setT({ kcal: String(p.kcal_target ?? ''), protein: String(p.protein_g ?? ''), carbs: String(p.carbs_g ?? ''), fat: String(p.fat_g ?? ''),
           water: String(p.units === 'us' ? Math.round(mlToOz(p.water_ml)) : p.water_ml) })
-        setTouched(true)
+        setTouched(true); savedKcal.current = p.kcal_target
       }
       setLoaded(true)
     }).catch(e => { toast.error(errorText(e)); setLoaded(true) })
@@ -76,6 +78,7 @@ export default function DiarySetup() {
       suggestTargets({ sex, birth_year: birthYear, height_cm: heightCm, weight_kg: weightKg, activity, goal, pace_kg_week: pace })
         .then(s => {
           setSug(s); setSugError('')
+          if (savedKcal.current != null) { if (savedKcal.current === s.kcal_target) setTouched(false); savedKcal.current = null }
           if (!touched) setT({ kcal: String(s.kcal_target), protein: String(s.protein_g), carbs: String(s.carbs_g), fat: String(s.fat_g),
             water: String(units === 'us' ? Math.round(mlToOz(s.water_ml)) : s.water_ml) })
         }).catch(e => { setSug(null); setSugError(errorText(e)) })
@@ -84,6 +87,12 @@ export default function DiarySetup() {
   }, [ready, sex, birthYear, heightCm, weightKg, activity, goal, pace, units]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (young && goal !== 'maintain') setGoal('maintain') }, [young, goal])
+  const fromSug = (s: Suggestion) => ({ kcal: String(s.kcal_target), protein: String(s.protein_g), carbs: String(s.carbs_g), fat: String(s.fat_g),
+    water: String(units === 'us' ? Math.round(mlToOz(s.water_ml)) : s.water_ml) })
+  function chooseOwn(own: boolean) {
+    setTouched(own)
+    if (own && sug && !t.kcal) setT(fromSug(sug))   // start your own numbers from the suggestion
+  }
   function changeUnits(u: Units) {
     if (u === units) return
     if (weightKg) setWeight(showWeight(weightKg, u))
@@ -99,14 +108,16 @@ export default function DiarySetup() {
 
   async function save() {
     if (!ready) { toast.error('Fill in your sex, birth year, height and weight first'); return }
-    if (Number(t.kcal) && Number(t.kcal) < 1200) { toast.error("A daily calorie goal under 1200 isn't safe to plan for"); return }
-    const waterMl = num(t.water) == null ? undefined : Math.round(units === 'us' ? ozToMl(Number(t.water)) : Number(t.water))
+    if (!touched && !sug) { toast.error('Your numbers are still being worked out. Try again in a moment.'); return }
+    const v = touched ? t : fromSug(sug!)
+    if (Number(v.kcal) && Number(v.kcal) < 1200) { toast.error("A daily calorie goal under 1200 isn't safe to plan for"); return }
+    const waterMl = !touched ? sug!.water_ml : num(v.water) == null ? undefined : Math.round(units === 'us' ? ozToMl(Number(v.water)) : Number(v.water))
     const gw = goal === 'maintain' ? undefined : parseWeight(goalWeight, units) ?? undefined
     setBusy(true)
     try {
       await saveDiaryProfile({
         units, sex: sex as DiaryProfile['sex'], birth_year: birthYear!, height_cm: heightCm!, activity, goal, pace_kg_week: pace,
-        goal_weight_kg: gw, kcal_target: num(t.kcal), protein_g: num(t.protein), carbs_g: num(t.carbs), fat_g: num(t.fat), water_ml: waterMl,
+        goal_weight_kg: gw, kcal_target: num(v.kcal), protein_g: num(v.protein), carbs_g: num(v.carbs), fat_g: num(v.fat), water_ml: waterMl,
         ...(weightTouched || !existing ? { weight_kg: weightKg! } : {}),
       })
       toast.success(existing ? 'Saved' : "You're set up")
@@ -129,7 +140,7 @@ export default function DiarySetup() {
             <div role="radiogroup" aria-label="Units" className="flex gap-1 rounded-control bg-surface p-1 ring-1 ring-line sm:w-64">
               {(['us', 'metric'] as Units[]).map(u => (
                 <button key={u} type="button" role="radio" aria-checked={units === u} onClick={() => changeUnits(u)}
-                  className={cn('h-10 flex-1 rounded-[8px] text-sm font-medium', units === u ? 'bg-action/[0.12] text-action' : 'text-muted')}>
+                  className={cn('h-10 flex-1 rounded-[8px] text-sm font-medium', units === u ? 'bg-action text-action-on' : 'text-muted')}>
                   {u === 'us' ? 'lb · ft · oz' : 'kg · cm · ml'}
                 </button>
               ))}
@@ -165,8 +176,9 @@ export default function DiarySetup() {
           <div role="radiogroup" aria-label="Goal" className="grid gap-2 sm:grid-cols-3">
             {GOALS.map(g => (
               <button key={g.id} type="button" role="radio" aria-checked={goal === g.id} disabled={young && g.id !== 'maintain'} onClick={() => setGoal(g.id)}
-                className={cn('rounded-control border p-3 text-left disabled:opacity-40', goal === g.id ? 'border-action bg-action/[0.08]' : 'border-line bg-surface hover:border-muted/50')}>
-                <p className="text-sm font-medium text-ink">{g.label}</p><p className="text-xs text-muted">{g.sub}</p>
+                className={cn('flex items-center gap-3 rounded-control border-2 p-3 text-left disabled:opacity-40', goal === g.id ? 'border-action bg-action/[0.15]' : 'border-line bg-surface')}>
+                <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-ink">{g.label}</span><span className="block text-xs text-muted">{g.sub}</span></span>
+                {goal === g.id && <CheckCircle2 size={20} aria-hidden className="shrink-0 text-action" />}
               </button>
             ))}
           </div>
@@ -175,7 +187,7 @@ export default function DiarySetup() {
               <Field label={`Goal weight (${wu})`}><Input inputMode="decimal" value={goalWeight} onChange={e => setGoalWeight(e.target.value)} /></Field>
               <Field label="How fast?" hint="Slow and steady is easier to keep up">
                 <Select value={pace} onChange={e => setPace(Number(e.target.value))}>
-                  {PACES.map(p => <option key={p} value={p}>{p === 0.25 ? 'Slow' : p === 0.5 ? 'Steady' : 'Faster'} · about {units === 'us' ? `${(p * 2.2046).toFixed(1)} lb` : `${p} kg`} a week</option>)}
+                  {PACES.map(p => <option key={p} value={p}>{p === 0.25 ? 'Slow' : p === 0.5 ? 'Steady' : 'Faster'} · about {units === 'us' ? `${p * 2} lb` : `${p} kg`} a week</option>)}
                 </Select>
               </Field>
             </div>
@@ -183,9 +195,34 @@ export default function DiarySetup() {
         </Panel>
 
         <Panel title="Your daily numbers"
-          description={sug ? `You burn about ${sug.maintenance_kcal} kcal a day. These are suggestions. Change any of them.` : 'Fill in the first two sections and they appear here.'}>
+          description="Calories, carbs, protein, fat and water for each day. You don't need to know them: HomeHub works them out from your age, height, weight, activity and goal.">
+          <div role="radiogroup" aria-label="Daily numbers" className="mb-4 grid gap-2 sm:grid-cols-2">
+            {([[false, 'Work them out for me', 'Recommended'], [true, "I'll set my own", 'If a doctor or coach gave you numbers']] as const).map(([own, label, sub]) => (
+              <button key={label} type="button" role="radio" aria-checked={touched === own} onClick={() => chooseOwn(own)}
+                className={cn('flex items-center gap-3 rounded-control border-2 p-3 text-left', touched === own ? 'border-action bg-action/[0.15]' : 'border-line bg-surface')}>
+                <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-ink">{label}</span><span className="block text-xs text-muted">{sub}</span></span>
+                {touched === own && <CheckCircle2 size={20} aria-hidden className="shrink-0 text-action" />}
+              </button>
+            ))}
+          </div>
           {sugError && <p className="mb-3 text-ui text-danger">{sugError}</p>}
           {sug?.floored && <p className="mb-3 text-ui text-warn">The plan was raised to 1200 kcal, the lowest we plan for.</p>}
+          {!touched ? (
+            sug ? (
+              <div>
+                <p className="mb-3 text-ui text-muted">You burn about <span className="tnum font-medium text-ink">{sug.maintenance_kcal}</span> kcal a day{goal === 'lose' ? ', so your plan is a little under that' : goal === 'gain' ? ', so your plan is a little over that' : ''}.</p>
+                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {[['Calories', `${sug.kcal_target}`, 'kcal'], ['Carbs', `${sug.carbs_g}`, 'g'], ['Protein', `${sug.protein_g}`, 'g'], ['Fat', `${sug.fat_g}`, 'g'],
+                    ['Water', units === 'us' ? `${Math.round(mlToOz(sug.water_ml))}` : `${sug.water_ml}`, units === 'us' ? 'oz' : 'ml']].map(([k, v, u]) => (
+                    <div key={k} className={cn('rounded-control bg-ink/[0.05] p-2.5', k === 'Calories' && 'col-span-2 sm:col-span-1')}>
+                      <dt className="text-xs text-muted">{k}</dt><dd className="tnum text-lg font-semibold text-ink">{v} <span className="text-xs font-normal text-muted">{u}</span></dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-2 text-xs text-muted">These update as you change the answers above.</p>
+              </div>
+            ) : <p className="text-ui text-muted">Fill in sex, birth year, height and weight above, and your numbers appear here.</p>
+          ) : (<>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Calories a day" error={Number(t.kcal) && Number(t.kcal) < 1200 ? 'Not below 1200' : undefined}>
               <Input inputMode="numeric" value={t.kcal} onChange={setTarget('kcal')} />
@@ -198,13 +235,7 @@ export default function DiarySetup() {
             <Field label="Fat (g)"><Input inputMode="numeric" value={t.fat} onChange={setTarget('fat')} /></Field>
           </div>
           {macroKcal > 0 && <p className="mt-2 text-xs text-muted tnum">Those add up to {macroKcal} kcal.</p>}
-          {sug && touched && (
-            <button type="button" className="mt-3 text-ui text-action hover:underline"
-              onClick={() => { setTouched(false); setT({ kcal: String(sug.kcal_target), protein: String(sug.protein_g), carbs: String(sug.carbs_g), fat: String(sug.fat_g),
-                water: String(units === 'us' ? Math.round(mlToOz(sug.water_ml)) : sug.water_ml) }) }}>
-              Use the suggested numbers
-            </button>
-          )}
+          </>)}
         </Panel>
 
         {existing && <TelegramPanel profile={existing} />}
