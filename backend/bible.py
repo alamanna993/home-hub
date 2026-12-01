@@ -72,29 +72,14 @@ class BibleError(Exception):
     """A message for the model to pass on (unknown book, not found, database missing)."""
 
 
-def clean(text: str, code: str = "", c: sqlite3.Connection | None = None) -> str:
-    """The imported ESV2/NKJV2 text still carries footnote markers ([21], †) and the next section's
-    heading glued to the end of a verse ("... living water. Jeremiah Prays for Deliverance").
-    NKJV2 also has footnote letters glued to words ("is not bpuffed up", "cthinks no evil")."""
+def clean(text: str) -> str:
+    """Backstop for import leftovers: footnote markers ([21], †) and a section heading glued to the end of a
+    verse ("... living water. Jeremiah Prays for Deliverance"). The source copies were cleaned on 2026-12-01
+    (including NKJV footnote letters glued to words), so this rarely has anything to do."""
     t = re.sub(r"\s*\[\d+\]", "", text)
     t = t.replace("†", "")
     t = _HEADING.sub(r"\1", t)
-    if code == "NKJV2" and c is not None:
-        words = _vocab(c)
-        t = re.sub(r"(?<![A-Za-z])([a-z])([a-z]+)",
-                   lambda m: m.group(2) if m.group(0) not in words and m.group(2) in words else m.group(0), t)
     return re.sub(r"\s{2,}", " ", t).strip()
-
-
-_VOCAB: set[str] = set()
-
-
-def _vocab(c) -> set[str]:
-    """Every lowercase word in the versions without glued footnote letters, built once."""
-    if not _VOCAB:
-        for (text,) in c.execute("SELECT text FROM verses WHERE code IN ('KJV','BSB','ASV','ESV2')"):
-            _VOCAB.update(re.findall(r"[a-z]+", text.lower()))
-    return _VOCAB
 
 
 def _db() -> sqlite3.Connection:
@@ -166,8 +151,8 @@ def lookup(reference: str, version: str | None = None) -> str:
     span = f"{ch}:{rows[0][1]}" + (f"-{last[1]}" if len(rows) > 1 and last[0] == ch else
                                     f"-{last[0]}:{last[1]}" if last[0] != ch else "")
     multi = rows[0][0] != last[0]
-    body = (" ".join(f"[{f'{r[0]}:' if multi else ''}{r[1]}] {clean(r[2], code, c)}" for r in rows) if len(rows) > 1
-            else clean(rows[0][2], code, c))
+    body = (" ".join(f"[{f'{r[0]}:' if multi else ''}{r[1]}] {clean(r[2])}" for r in rows) if len(rows) > 1
+            else clean(rows[0][2]))
     out = f"{name} {span} ({label(code)})\n{body}"
     return out + (f"\n(first {MAX_VERSES} verses shown; ask for a smaller range)" if more else "")
 
@@ -201,7 +186,7 @@ def search(words: str, version: str | None = None, book: str | None = None, limi
     if not rows:
         raise BibleError(f"No verses in {code} contain: {words}")
     head = f"{total} verse(s) in {label(code)} contain: {words}" + (f" (first {limit})" if total > limit else "")
-    return head + "\n" + "\n".join(f"- {n} {ch}:{v}: {clean(t, code, c)}" for n, ch, v, t in rows)
+    return head + "\n" + "\n".join(f"- {n} {ch}:{v}: {clean(t)}" for n, ch, v, t in rows)
 
 
 def daily(version: str | None = None) -> str:
