@@ -92,10 +92,21 @@ EXTRA_TOOLS = [
     # --- summary ---
     _tool("today_summary", "Today at a glance: events, dinner, chores, what's expiring, what's low, the shopping list.", {}),
 ]
-EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS
+VERSIONS = "ESV (default), NKJV, KJV, BSB or ASV"
+BIBLE_TOOLS = [   # offline: a SQLite copy on the server, so these work with no internet and on the local brain
+    _tool("bible_lookup", "Look up Bible text by reference, offline. ALWAYS use this before quoting scripture; never "
+          "quote from memory. Handles one verse, a range or a whole chapter ('John 3:16', '1 Cor 13:4-7', 'Psalm 23', "
+          "'John 3:36-4:2'), or 'daily' for today's scripture. Quote the text as returned and name the version.",
+          {"reference": _S("e.g. 'Romans 8:28' or 'daily'"), "version": _S(VERSIONS)}, ["reference"]),
+    _tool("bible_search", "Find Bible verses containing words, offline: for 'where does it say...', 'verses about...'. "
+          "All words must appear; put an exact phrase in single quotes, e.g. \"'be still'\".",
+          {"words": _S("words to find"), "version": _S(VERSIONS), "book": _S("limit to one book, e.g. 'Psalms'"),
+           "limit": _I("how many verses (default 8, max 25)")}, ["words"]),
+]
+EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS + BIBLE_TOOLS
 EXTRA_NAMES = {t["function"]["name"] for t in EXTRA_TOOLS}
 READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary", "diary_summary",
-             "diary_health_calc", "diary_food_lookup"}
+             "diary_health_calc", "diary_food_lookup", "bible_lookup", "bible_search"}
 
 
 def _as_list(value) -> list[str]:
@@ -116,6 +127,22 @@ async def run(name: str, args: dict, db, source: str):
     if name in DIARY_NAMES:   # the person's private diary: who they are comes from the chat, never from a name
         import diary_chat
         return await diary_chat.run(name, args, db)
+    if name in ("bible_lookup", "bible_search"):
+        import bible
+        import health_skills
+        health_skills.note_call(name)   # the local-model check in agent.py looks for this
+        try:
+            ref = (args.get("reference") or "").strip()
+            if name == "bible_search":
+                out = bible.search(args.get("words") or "", args.get("version"), args.get("book"), args.get("limit") or 8)
+            elif ref.lower() in ("daily", "today", "today's verse", "verse of the day", "daily verse"):
+                out = bible.daily(args.get("version"))
+            else:
+                out = bible.lookup(ref, args.get("version"))
+        except bible.BibleError as e:
+            return str(e)
+        bible.record(out)
+        return out
     from routers import recipes as rx
     from routers import shopping as sh
 

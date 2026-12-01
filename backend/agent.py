@@ -37,6 +37,8 @@ estimates and give the day's total. For ANY health number (BMI, calories to main
 goal weight, heart rate zones, unit conversions) call diary_health_calc and pass on its answer; never work it out yourself.
 Be kind and never judge food or bodies. Don't encourage eating under 1200 kcal, crash diets, or weight loss for children
 and teens; suggest a doctor for medical questions. Health numbers are estimates, not medical advice.
+Never quote scripture from memory: look it up with bible_lookup or bible_search (they work offline), quote the text as
+returned, and name the book, chapter, verse and version.
 If nothing needs changing, just answer from the household snapshot below.
 
 Household snapshot:
@@ -734,6 +736,7 @@ async def _agent_claude(system: str, messages: list, api_key: str, model: str, d
 async def _local_with_net(provider: str, messages: list, model: str, db, source: str, user_message: str) -> str | None:
     """A local model's turn, with a check afterwards for the diary and health skills: small models sometimes say
     they logged a meal without calling the tool, or answer a health question from memory. Then the code does it."""
+    import bible
     import diary_chat
     import health_skills
     from models import DiaryProfile, FoodEntry
@@ -741,6 +744,7 @@ async def _local_with_net(provider: str, messages: list, model: str, db, source:
     if uid and not db.query(DiaryProfile).filter(DiaryProfile.user_id == uid).first():
         uid = None   # no diary: nothing to log to and no body numbers to calculate with, so no safety net
     health_skills.begin_turn(user_message)
+    bible.begin_turn()
     if uid and health_skills.plain_question(user_message):
         # "what's my BMI", "how long until my goal weight": an 8B model may call the tool and still misquote it,
         # so a plain personal question is answered by the code itself
@@ -754,6 +758,17 @@ async def _local_with_net(provider: str, messages: list, model: str, db, source:
     else:
         host = _db_setting(db, "ollama_host", env_settings.ollama_host)
         reply = await _agent_ollama(messages, host, model, db, source)
+    found = bible.RESULTS.get() or []
+    if found and not all(bible.quoted(reply or "", r) for r in found):
+        # it looked the scripture up but didn't pass it on ("I have read the requested scripture for you")
+        return "\n\n".join(found)
+    refs = bible.REF_IN_TEXT.findall(user_message)
+    if refs and not health_skills.ran("bible_lookup"):
+        # "what does John 3:16 say", answered from memory: scripture is only ever quoted from the text
+        try:
+            return "\n\n".join(bible.lookup(r) for r in refs[:3])
+        except bible.BibleError as e:
+            return f"{reply or ''}\n({e})".strip()
     if not uid:
         return reply
     if health_skills.food_net_applies(user_message) and db.query(FoodEntry).filter(FoodEntry.user_id == uid).count() == before:

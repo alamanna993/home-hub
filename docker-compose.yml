@@ -78,6 +78,9 @@ services:
       - codex_home:/data/codex
       # Photos (recipes, items, family). Set MEDIA_PATH in .env to keep them in a backed-up folder
       - ${MEDIA_PATH:-media_data}:/data/media
+      # Offline Bible for Emerald (a folder holding bible-cli.db). Set BIBLE_PATH in .env; without it the
+      # Bible tools just say it isn't installed
+      - ${BIBLE_PATH:-bible_data}:/bible:ro
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -132,3 +135,4 @@ volumes:
   postgres_data:
   codex_home:
   media_data:
+  bible_data:

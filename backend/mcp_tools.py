@@ -28,7 +28,8 @@ CALL_LOG = os.environ.get("HOMEHUB_CALL_LOG")
 READ_ONLY_TOOLS = {"find_items", "list_locations", "list_categories", "list_family",
                    "list_events", "list_chores", "list_meals", "find_recipes", "get_recipe",
                    "list_shopping", "list_expiring", "list_canned", "today_summary", "diary_summary",
-                   "diary_health_calc", "diary_food_lookup"}
+                   "diary_health_calc", "diary_food_lookup",
+                   "bible_lookup", "bible_search"}
 PROTOCOL_VERSION = "2025-06-18"
 
 MCP_TOOLS = [{"name": t["function"]["name"],

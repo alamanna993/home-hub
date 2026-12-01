@@ -327,6 +327,14 @@ DIARY_RE = re.compile(
     r"|bmi|bmr|tdee|maintenance calories|calorie deficit|goal weight|ideal weight|healthy weight|body mass|how much protein|protein a day"
     r"|heart rate|(lose|gain|losing|gaining) \d+(\.\d+)? ?(lbs?|pounds?|kgs?|kilos?)|how much water)\b"
     r"|^\s*(i|we)\s+(just\s+)?(ate|had|drank|weigh(ed)?|am fasting)\b|\blog (my|a|the) (food|water|weight|breakfast|lunch|dinner|snack)\b", re.I)
+BIBLE_RE = re.compile(
+    r"\b(bible|scripture|scriptures|verse of the day|daily verse|psalm|psalms|gospel|esv|nkjv|kjv)\b"
+    r"|\b(where does it say|what does the bible|bible verses?|verses? (about|on) )", re.I)
+
+
+def is_bible_request(text: str) -> bool:
+    from bible import REF_IN_TEXT
+    return bool(BIBLE_RE.search(text or "") or REF_IN_TEXT.search(text or ""))
 DIARY_PHOTO_RE = re.compile(r"\b(log|ate|eating|eat|had|breakfast|lunch|dinner|snack|calories|kcal|macros|diary)\b", re.I)
 CANNED_TOPIC_RE = re.compile(r"\b(canned|tinned|jarred|cans)\b", re.I)
 
@@ -1140,6 +1148,10 @@ async def _chat(req: ChatRequest, db: Session) -> dict:
 
     # Food, water, weight and fasting talk belongs to the tool agent (the person's private diary)
     if diary_chat.current_uid() and DIARY_RE.search(req.message):
+        return await conversational_reply(req, db, {"action": "unknown"})
+
+    # Scripture: the tool agent has the offline Bible
+    if is_bible_request(req.message):
         return await conversational_reply(req, db, {"action": "unknown"})
 
     # The quick parser only knows inventory; anything about the shopping list belongs to the tool agent

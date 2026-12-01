@@ -30,7 +30,8 @@ DISABLED_FEATURES = ("shell_tool", "unified_exec", "browser_use", "computer_use"
 BRIDGE_ENV_VARS = ("DATABASE_URL", "SECRET_KEY", "INTERNAL_API_KEY", "PATH", "HOME",
                    "SYSTEMROOT", "TEMP", "TMP",
                    # the recipe-photo tool runs Codex itself and stores pictures
-                   "CODEX_HOME", "CODEX_BIN", "MEDIA_DIR", "TZ")
+                   "CODEX_HOME", "CODEX_BIN", "MEDIA_DIR", "TZ",
+                   "BIBLE_DB", "BIBLE_DEFAULT_VERSION")   # the offline Bible tools
 
 _RUN_SLOTS = asyncio.Semaphore(3)  # a family can't need more parallel Codex runs than this
 
