@@ -84,6 +84,51 @@ export const addWeight = (kg: number, day?: string) => api.post<WeightRow>('/dia
 export const deleteWeight = (id: number) => api.delete(`/diary/weight/${id}`)
 export const getDiaryStats = (range: StatsRange) => api.get<Stats>('/diary/stats', { params: { range } }).then(r => r.data)
 
+// ---- fast logging ----------------------------------------------------------
+export interface Estimate {
+  is_food: boolean; note: string; photo_url: string | null
+  foods: { name: string; amount: string; kcal: number; protein: number; carbs: number; fat: number
+    fiber: number | null; sugar: number | null; confidence: 'high' | 'medium' | 'low' }[]
+}
+export interface FoodHit {
+  code: string | null; name: string; brand: string; serving_g: number | null; serving_label: string | null
+  per100: { kcal: number; protein: number; carbs: number; fat: number; fiber: number; sugar: number }
+}
+export interface SavedFood {
+  id: number; name: string; amount: string | null; kcal: number; protein: number; carbs: number; fat: number
+  fiber: number | null; sugar: number | null; barcode: string | null
+}
+export type FoodBits = Pick<SavedFood, 'name' | 'amount' | 'kcal' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar'>
+export interface SavedMeal { id: number; name: string; items: FoodBits[]; kcal: number }
+
+export const analyzeMeal = (text: string, photo?: Blob | null) => {
+  const form = new FormData()
+  form.append('text', text)
+  if (photo) form.append('file', photo, 'meal.jpg')
+  return api.post<Estimate>('/diary/analyze', form, { timeout: 200000 }).then(r => r.data)
+}
+export const searchFoods = (q: string) => api.get<{ results: FoodHit[] }>('/diary/foods/search', { params: { q } }).then(r => r.data.results)
+export const lookupBarcode = (code: string) => api.get<FoodHit>(`/diary/foods/barcode/${code}`).then(r => r.data)
+export const getSavedFoods = () => api.get<SavedFood[]>('/diary/foods/saved').then(r => r.data)
+export const saveFood = (f: Partial<FoodBits> & { name: string; barcode?: string | null }) => api.post<SavedFood>('/diary/foods/saved', f).then(r => r.data)
+export const deleteSavedFood = (id: number) => api.delete(`/diary/foods/saved/${id}`)
+export const getRecentFoods = () => api.get<FoodBits[]>('/diary/foods/recent').then(r => r.data)
+export const getSavedMeals = () => api.get<SavedMeal[]>('/diary/meals/saved').then(r => r.data)
+export const saveMeal = (name: string, items: FoodBits[]) => api.post<SavedMeal>('/diary/meals/saved', { name, items }).then(r => r.data)
+export const deleteSavedMeal = (id: number) => api.delete(`/diary/meals/saved/${id}`)
+
+/** A hit from the food database scaled to an amount: grams, or a number of servings */
+export function scaleHit(h: FoodHit, qty: number, by: 'serving' | 'g'): FoodBits & { amount: string } {
+  const grams = by === 'serving' ? qty * (h.serving_g ?? 100) : qty
+  const k = grams / 100
+  const r1 = (n: number) => Math.round(n * 10) / 10
+  const label = by === 'serving' && h.serving_g
+    ? `${qty === 1 ? '1 serving' : `${qty} servings`} (${Math.round(grams)} g)` : `${Math.round(grams)} g`
+  return { name: h.brand ? `${h.name} (${h.brand})` : h.name, amount: label, kcal: Math.round(h.per100.kcal * k),
+    protein: r1(h.per100.protein * k), carbs: r1(h.per100.carbs * k), fat: r1(h.per100.fat * k),
+    fiber: r1(h.per100.fiber * k), sugar: r1(h.per100.sugar * k) }
+}
+
 // ---- dates ---------------------------------------------------------------
 export const ymd = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`

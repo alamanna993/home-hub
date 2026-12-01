@@ -316,3 +316,32 @@ class WeightEntry(Base):
     day = Column(Date, nullable=False, index=True)
     kg = Column(Float, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class SavedFood(Base):
+    """A food the person keeps for quick logging (their own recipes, usual snacks, a scanned product)."""
+    __tablename__ = "diary_saved_foods"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    amount = Column(String(100), nullable=True)     # what the numbers are for: "1 cup", "1 serving (153 g)"
+    kcal = Column(Float, default=0)
+    protein = Column(Float, default=0)
+    carbs = Column(Float, default=0)
+    fat = Column(Float, default=0)
+    fiber = Column(Float, nullable=True)
+    sugar = Column(Float, nullable=True)
+    barcode = Column(String(20), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class SavedMeal(Base):
+    """A named set of foods that is logged together: "my usual breakfast"."""
+    __tablename__ = "diary_saved_meals"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    items = Column(JSON, nullable=False)            # [{name, amount, kcal, protein, carbs, fat, fiber, sugar}]
+    created_at = Column(DateTime, default=datetime.utcnow)

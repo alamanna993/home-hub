@@ -2,18 +2,21 @@
 
 Private to each person: every query is filtered by the signed-in user, never by anyone else's id,
 and the bot's API key (which acts as admin) is refused outright."""
+import os
+import re
 from datetime import date, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+import diary_ai
 import nutrition as nu
 from auth import get_current_user
 from database import get_db
-from models import DiaryProfile, FoodEntry, User, WaterEntry, WeightEntry
+from models import DiaryProfile, FoodEntry, SavedFood, SavedMeal, User, WaterEntry, WeightEntry
 
 
 def diary_user(user: User = Depends(get_current_user)) -> User:
@@ -233,8 +236,9 @@ def _clean(model, partial: bool = False) -> dict:
         if not (0 <= v <= (20000 if k == "kcal" else 5000)):
             raise HTTPException(status_code=400, detail=f"{k.capitalize()} doesn't look right")
         out[k] = round(float(v), 1)
-    if model.meal is not None:
-        out["meal"] = model.meal if model.meal in nu.MEALS else "snack"
+    meal = getattr(model, "meal", None)
+    if meal is not None:
+        out["meal"] = meal if meal in nu.MEALS else "snack"
     if model.name is not None:
         name = model.name.strip()
         if not name:
@@ -244,7 +248,7 @@ def _clean(model, partial: bool = False) -> dict:
         raise HTTPException(status_code=400, detail="Give the food a name")
     if model.amount is not None:
         out["amount"] = model.amount.strip()[:100] or None
-    if model.day is not None:
+    if getattr(model, "day", None) is not None:
         out["day"] = _check_day(model.day)
     return out
 
@@ -434,3 +438,174 @@ def get_stats(range: str = Query("week", pattern="^(week|month|year|all)$"), end
     out["streak"] = nu.streaks(set(food_by_day), _today())
     out["goal_weight_kg"] = p.goal_weight_kg if p else None
     return out
+
+
+# ---------------------------------------------------------------------------
+# Fast logging: AI estimates, the food database, saved foods and meals
+@router.post("/analyze")
+async def analyze_meal(file: Optional[UploadFile] = File(None), text: str = Form(""),
+                       user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    """A draft of what is on the plate, from a photo and/or a description. Nothing is saved:
+    the person looks it over, changes what is off, and saves it with POST /diary/entries."""
+    from routers import media
+    photo_url = disk_path = None
+    if file is not None and file.filename:
+        data = await file.read()
+        if len(data) > media.MAX_BYTES:
+            raise HTTPException(status_code=413, detail="That photo is larger than 15 MB.")
+        try:
+            photo_url = media.save_image(data)
+        except media.MediaError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        disk_path = os.path.join(media.MEDIA_DIR, photo_url.removeprefix("/media/"))
+    try:
+        draft = await diary_ai.analyze(db, text[:1000], disk_path)
+    except diary_ai.DiaryAIError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    return {**draft, "photo_url": photo_url if draft["is_food"] else None}
+
+
+@router.get("/foods/search")
+async def search_foods(q: str = Query("", max_length=100)):
+    try:
+        return {"results": await diary_ai.search_foods(q)}
+    except diary_ai.FoodLookupError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+@router.get("/foods/barcode/{code}")
+async def barcode(code: str):
+    try:
+        food = await diary_ai.barcode_food(code)
+    except diary_ai.FoodLookupError as e:
+        raise HTTPException(status_code=503 if "answer" in str(e) else 400, detail=str(e))
+    if not food:
+        raise HTTPException(status_code=404, detail="That barcode isn't in the food database yet. Type the food in by hand.")
+    return food
+
+
+class FoodIn(BaseModel):
+    name: str
+    amount: Optional[str] = None
+    kcal: float = 0
+    protein: float = 0
+    carbs: float = 0
+    fat: float = 0
+    fiber: Optional[float] = None
+    sugar: Optional[float] = None
+    barcode: Optional[str] = None
+
+
+def food_to_dict(f: SavedFood) -> dict:
+    return {"id": f.id, "name": f.name, "amount": f.amount, "kcal": f.kcal or 0, "protein": f.protein or 0,
+            "carbs": f.carbs or 0, "fat": f.fat or 0, "fiber": f.fiber, "sugar": f.sugar, "barcode": f.barcode}
+
+
+@router.get("/foods/saved")
+def list_saved_foods(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    rows = db.query(SavedFood).filter(SavedFood.user_id == user.id).order_by(func.lower(SavedFood.name)).all()
+    return [food_to_dict(f) for f in rows]
+
+
+@router.post("/foods/saved", status_code=201)
+def save_food(data: FoodIn, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    vals = _clean(data)
+    if db.query(SavedFood).filter(SavedFood.user_id == user.id).count() >= 500:
+        raise HTTPException(status_code=400, detail="You have 500 saved foods, which is the limit. Remove some first.")
+    dup = db.query(SavedFood).filter(SavedFood.user_id == user.id, func.lower(SavedFood.name) == vals["name"].lower(),
+                                     SavedFood.amount == vals.get("amount")).first()
+    f = dup or SavedFood(user_id=user.id)
+    for k, v in vals.items():
+        if k != "meal":
+            setattr(f, k, v)
+    f.barcode = re.sub(r"\D", "", data.barcode or "")[:14] or None
+    db.add(f)
+    db.commit()
+    db.refresh(f)
+    return food_to_dict(f)
+
+
+@router.delete("/foods/saved/{food_id}", status_code=204)
+def delete_saved_food(food_id: int, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    f = db.query(SavedFood).filter(SavedFood.id == food_id, SavedFood.user_id == user.id).first()
+    if not f:
+        raise HTTPException(status_code=404, detail="Not found")
+    db.delete(f)
+    db.commit()
+
+
+@router.get("/foods/recent")
+def recent_foods(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    """The last distinct foods this person logged, newest first, for one-tap re-logging."""
+    rows = (db.query(FoodEntry).filter(FoodEntry.user_id == user.id, FoodEntry.day >= _today() - timedelta(days=60))
+            .order_by(FoodEntry.day.desc(), FoodEntry.id.desc()).limit(300).all())
+    seen, out = set(), []
+    for e in rows:
+        key = (e.name.lower(), e.amount or "")
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"name": e.name, "amount": e.amount, "kcal": e.kcal or 0, "protein": e.protein or 0, "carbs": e.carbs or 0,
+                    "fat": e.fat or 0, "fiber": e.fiber, "sugar": e.sugar})
+        if len(out) >= 20:
+            break
+    return out
+
+
+class MealIn(BaseModel):
+    name: str
+    items: list[FoodIn]
+
+
+@router.get("/meals/saved")
+def list_saved_meals(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    rows = db.query(SavedMeal).filter(SavedMeal.user_id == user.id).order_by(func.lower(SavedMeal.name)).all()
+    return [{"id": m.id, "name": m.name, "items": m.items, "kcal": round(sum(i.get("kcal") or 0 for i in m.items))} for m in rows]
+
+
+@router.post("/meals/saved", status_code=201)
+def save_meal(data: MealIn, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    name = data.name.strip()[:200]
+    if not name or not data.items or len(data.items) > 30:
+        raise HTTPException(status_code=400, detail="Give the meal a name and at least one food")
+    items = []
+    for i in data.items:
+        v = _clean(i)
+        items.append({k: v.get(k) for k in ("name", "amount", "kcal", "protein", "carbs", "fat", "fiber", "sugar")})
+    existing = db.query(SavedMeal).filter(SavedMeal.user_id == user.id, func.lower(SavedMeal.name) == name.lower()).first()
+    m = existing or SavedMeal(user_id=user.id, name=name, items=items)
+    m.items = items
+    db.add(m)
+    db.commit()
+    db.refresh(m)
+    return {"id": m.id, "name": m.name, "items": m.items, "kcal": round(sum(i.get("kcal") or 0 for i in m.items))}
+
+
+@router.delete("/meals/saved/{meal_id}", status_code=204)
+def delete_saved_meal(meal_id: int, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    m = db.query(SavedMeal).filter(SavedMeal.id == meal_id, SavedMeal.user_id == user.id).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    db.delete(m)
+    db.commit()
+
+
+class LogMealIn(BaseModel):
+    day: date
+    meal: str = "snack"
+
+
+@router.post("/meals/saved/{meal_id}/log", status_code=201)
+def log_saved_meal(meal_id: int, data: LogMealIn, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    m = db.query(SavedMeal).filter(SavedMeal.id == meal_id, SavedMeal.user_id == user.id).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    day = _check_day(data.day)
+    meal = data.meal if data.meal in nu.MEALS else "snack"
+    rows = [FoodEntry(user_id=user.id, day=day, meal=meal, source="saved", **{k: i.get(k) for k in
+            ("name", "amount", "kcal", "protein", "carbs", "fat", "fiber", "sugar")}) for i in m.items]
+    db.add_all(rows)
+    db.commit()
+    for r in rows:
+        db.refresh(r)
+    return [entry_to_dict(r) for r in rows]

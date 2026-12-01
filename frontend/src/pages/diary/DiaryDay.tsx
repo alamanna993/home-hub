@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { ChevronLeft, ChevronRight, Copy, Droplets, MoreHorizontal, Plus, Scale, Settings2, Undo2 } from 'lucide-react'
-import { Button, EmptyState, IconButton, Menu, Page, PageHeader, Panel, Skeleton } from '../../components/ui'
+import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, Droplets, MoreHorizontal, Plus, Scale, Settings2, Undo2 } from 'lucide-react'
+import { Button, Dialog, EmptyState, IconButton, Input, Menu, Page, PageHeader, Panel, Skeleton } from '../../components/ui'
 import { CalorieRing, MacroBars } from '../../components/diary/charts'
 import FoodSheet from '../../components/diary/FoodSheet'
 import DiaryTabs from './DiaryTabs'
-import { errorText } from '../../lib/api'
+import { errorText, mediaUrl } from '../../lib/api'
 import {
   addDays, addWater, copyEntries, dayLabel, deleteEntry, deleteWater, getDiaryDay, MEALS, mlToOz, ozToMl, round,
-  showWater, todayYmd, type DaySummary, type FoodEntry, type Meal,
+  saveMeal, showWater, todayYmd, type DaySummary, type FoodEntry, type Meal,
 } from '../../lib/diary'
 import { cn } from '../../lib/utils'
 
@@ -20,6 +20,8 @@ export default function DiaryDay() {
   const [error, setError] = useState<string | null>(null)
   const [sheet, setSheet] = useState<{ meal: Meal; editing: FoodEntry | null } | null>(null)
   const [customWater, setCustomWater] = useState('')
+  const [savingMeal, setSavingMeal] = useState<Meal | null>(null)
+  const [mealName, setMealName] = useState('')
 
   const load = useCallback(() => {
     getDiaryDay(day).then(d => { setData(d); setError(null) })
@@ -47,6 +49,13 @@ export default function DiaryDay() {
       const rows = await copyEntries(addDays(day, -1), day, meal)
       toast.success(`Copied ${rows.length} from yesterday`); load()
     } catch (e) { toast.error(errorText(e, "Nothing to copy")) }
+  }
+  async function saveThisMeal() {
+    if (!data || !savingMeal || !mealName.trim()) return
+    const items = data.entries.filter(e => e.meal === savingMeal).map(e => ({
+      name: e.name, amount: e.amount, kcal: e.kcal, protein: e.protein, carbs: e.carbs, fat: e.fat, fiber: e.fiber, sugar: e.sugar }))
+    try { await saveMeal(mealName.trim(), items); toast.success(`Saved "${mealName.trim()}". Find it under My foods when you add food.`); setSavingMeal(null) }
+    catch (e) { toast.error(errorText(e, "Couldn't save the meal")) }
   }
   function customDrink() {
     const n = parseFloat(customWater)
@@ -96,7 +105,8 @@ export default function DiaryDay() {
                 actions={
                   <div className="flex items-center gap-1">
                     <Menu label={`More for ${m.label}`} trigger={<IconButton icon={MoreHorizontal} label={`More for ${m.label}`} size="sm" />}
-                      items={[{ label: 'Copy this meal from yesterday', icon: Copy, onSelect: () => copyFrom(m.id) }]} />
+                      items={[{ label: 'Copy this meal from yesterday', icon: Copy, onSelect: () => copyFrom(m.id) },
+                        { label: 'Save this meal to reuse…', icon: BookmarkPlus, disabled: rows.length === 0, onSelect: () => { setMealName(m.label === 'Snacks' ? '' : `My ${m.label.toLowerCase()}`); setSavingMeal(m.id) } }]} />
                     <Button size="sm" icon={Plus} onClick={() => setSheet({ meal: m.id, editing: null })}>Add</Button>
                   </div>}>
                 {rows.length === 0 ? (
@@ -105,10 +115,11 @@ export default function DiaryDay() {
                   <ul className="divide-y divide-line">
                     {rows.map(e => (
                       <li key={e.id} className="flex items-center gap-3 px-4 py-2.5">
+                        {e.photo_url && <img src={mediaUrl(e.photo_url, true)} alt="" className="h-10 w-10 shrink-0 rounded-control object-cover" loading="lazy" />}
                         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setSheet({ meal: e.meal, editing: e })}>
                           <p className="truncate font-medium text-ink">{e.name}</p>
                           <p className="truncate text-ui text-muted tnum">
-                            {[e.amount, `C ${round(e.carbs)}`, `P ${round(e.protein)}`, `F ${round(e.fat)}`].filter(Boolean).join(' · ')}
+                            {[e.amount, `C ${round(e.carbs)}`, `P ${round(e.protein)}`, `F ${round(e.fat)}`, e.source === 'photo' || e.source === 'ai' ? 'estimate' : null].filter(Boolean).join(' · ')}
                           </p>
                         </button>
                         <span className="tnum shrink-0 text-sm font-medium text-ink">{round(e.kcal)}</span>
@@ -153,6 +164,14 @@ export default function DiaryDay() {
           </Panel>
         </div>
       )}
+
+      <Dialog open={!!savingMeal} onClose={() => setSavingMeal(null)} title="Save this meal" size="sm"
+        description="Log all of it again in one tap from My foods."
+        footer={<><Button onClick={() => setSavingMeal(null)}>Cancel</Button><Button variant="primary" disabled={!mealName.trim()} onClick={saveThisMeal}>Save</Button></>}>
+        <form onSubmit={ev => { ev.preventDefault(); saveThisMeal() }}>
+          <Input data-autofocus value={mealName} onChange={ev => setMealName(ev.target.value)} placeholder="My usual breakfast" maxLength={200} aria-label="Meal name" />
+        </form>
+      </Dialog>
 
       <FoodSheet open={!!sheet} onClose={() => setSheet(null)} day={day} meal={sheet?.meal ?? 'snack'} editing={sheet?.editing ?? null} onSaved={load} />
     </Page>
