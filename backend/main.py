@@ -168,6 +168,7 @@ def run_migrations():
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS card_image_url VARCHAR(1000)"))
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS image_credit_url VARCHAR(1000)"))
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS bible_version VARCHAR(10)"))
+        conn.execute(text("ALTER TABLE diary_entries ADD COLUMN IF NOT EXISTS servings FLOAT DEFAULT 1"))
         # Cloudflare email, 2FA, admin password reset
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(200)"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS users_email_key ON users (lower(email))"))

@@ -5,6 +5,7 @@ import { Badge, Button, Field, IconButton, Input, Select, SlideOver, Tabs } from
 import { errorText, mediaUrl } from '../../lib/api'
 import { addEntries, MEALS, round, saveFood, updateEntry, type FoodBits, type FoodEntry, type Meal } from '../../lib/diary'
 import { AskTab, SavedTab, SearchTab, type Found, type Source } from './FoodSources'
+import ServingsStepper from './ServingsStepper'
 import { cn } from '../../lib/utils'
 
 const num = (s: string) => (s.trim() === '' ? null : Number(s))
@@ -14,11 +15,20 @@ const str = (n: number | null | undefined) => (n == null ? '' : String(Math.roun
 interface Draft {
   name: string; amount: string; kcal: string; protein: string; carbs: string; fat: string; fiber: string; sugar: string
   rough: boolean; star: boolean
+  /** how many of `amount`; the numbers above are the totals */
+  servings: number
 }
 const toDraft = (f: FoodBits, rough = false): Draft => ({
   name: f.name, amount: f.amount ?? '', kcal: str(f.kcal), protein: str(f.protein), carbs: str(f.carbs), fat: str(f.fat),
   fiber: str(f.fiber), sugar: str(f.sugar), rough, star: false,
+  servings: (f as { servings?: number }).servings || 1,
 })
+/** The same food, n servings: every number is scaled by the same ratio */
+function scaled(d: Draft, n: number): Draft {
+  const k = n / (d.servings || 1)
+  const sc = (v: string) => { const x = num(v); return x == null || !Number.isFinite(x) ? v : str(x * k) }
+  return { ...d, servings: n, kcal: sc(d.kcal), protein: sc(d.protein), carbs: sc(d.carbs), fat: sc(d.fat), fiber: sc(d.fiber), sugar: sc(d.sugar) }
+}
 const kcalOf = (d: Draft) => num(d.kcal) ?? Math.round((num(d.protein) ?? 0) * 4 + (num(d.carbs) ?? 0) * 4 + (num(d.fat) ?? 0) * 9)
 
 type Tab = 'ask' | 'search' | 'saved' | 'manual'
@@ -58,7 +68,7 @@ export default function FoodSheet({ open, onClose, day, meal, editing, onSaved }
     setBusy(true)
     try {
       await addEntries(drafts.map(d => ({
-        day, meal: which, name: d.name.trim(), amount: d.amount.trim(), kcal: kcalOf(d), protein: num(d.protein) ?? 0,
+        day, meal: which, name: d.name.trim(), amount: d.amount.trim(), servings: d.servings, kcal: kcalOf(d), protein: num(d.protein) ?? 0,
         carbs: num(d.carbs) ?? 0, fat: num(d.fat) ?? 0, fiber: num(d.fiber) ?? undefined, sugar: num(d.sugar) ?? undefined,
         source: (found?.source ?? 'manual') as Source | 'manual', photo_url: found?.photo_url ?? undefined,
       })))
@@ -104,9 +114,10 @@ export default function FoodSheet({ open, onClose, day, meal, editing, onSaved }
                   <IconButton icon={Trash2} label={`Remove ${d.name}`} size="sm" className="mt-1" onClick={() => setDrafts(ds => ds.filter((_, j) => j !== i))} />
                 </div>
                 <div className="mt-2 flex items-center gap-2">
-                  <Input value={d.amount} onChange={e => patch(i, { amount: e.target.value })} aria-label="Amount" placeholder="Amount" maxLength={100} />
+                  <Input value={d.amount} onChange={e => patch(i, { amount: e.target.value })} aria-label="Amount (one serving)" placeholder="Amount" maxLength={100} />
                   {d.rough && <Badge tone="warn">Rough guess</Badge>}
                 </div>
+                <ServingsStepper className="mt-2" value={d.servings} onChange={n => setDrafts(ds => ds.map((x, j) => (j === i ? scaled(x, n) : x)))} />
                 <div className="mt-2 grid grid-cols-4 gap-2">
                   {([['kcal', 'Calories'], ['carbs', 'Carbs g'], ['protein', 'Protein g'], ['fat', 'Fat g']] as const).map(([k, label]) => (
                     <label key={k} className="min-w-0">
@@ -149,7 +160,7 @@ function ManualForm({ day, meal, setMeal, editing, onSaved }: {
     const values = [f.kcal, f.protein, f.carbs, f.fat, f.fiber, f.sugar].map(num)
     if (values.some(v => v != null && (!Number.isFinite(v) || v < 0))) { toast.error('Numbers only, and not below zero'); return }
     const body = {
-      name: f.name.trim(), amount: f.amount.trim(), meal, kcal: kcalOf(f),
+      name: f.name.trim(), amount: f.amount.trim(), servings: f.servings, meal, kcal: kcalOf(f),
       protein: num(f.protein) ?? 0, carbs: num(f.carbs) ?? 0, fat: num(f.fat) ?? 0,
       fiber: num(f.fiber) ?? undefined, sugar: num(f.sugar) ?? undefined,
     }
@@ -171,9 +182,10 @@ function ManualForm({ day, meal, setMeal, editing, onSaved }: {
         <Field label="Meal">
           <Select value={meal} onChange={e => setMeal(e.target.value as Meal)}>{MEALS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}</Select>
         </Field>
-        <Field label="Amount"><Input value={f.amount} onChange={set('amount')} placeholder="1 cup" maxLength={100} /></Field>
+        <Field label="Amount (one serving)"><Input value={f.amount} onChange={set('amount')} placeholder="1 cup" maxLength={100} /></Field>
       </div>
-      <Field label="Calories" hint={!f.kcal && fromMacros ? `${fromMacros} kcal from the numbers below` : undefined}>
+      <ServingsStepper value={f.servings} onChange={n => setF(p => scaled(p, n))} />
+      <Field label={f.servings === 1 ? 'Calories' : 'Calories (all servings)'} hint={!f.kcal && fromMacros ? `${fromMacros} kcal from the numbers below` : undefined}>
         <Input inputMode="decimal" value={zeroEmpty(f.kcal)} onChange={set('kcal')} placeholder={fromMacros ? String(fromMacros) : '0'} />
       </Field>
       <div className="grid grid-cols-3 gap-3">

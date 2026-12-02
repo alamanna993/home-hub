@@ -331,7 +331,8 @@ class FoodEntry(Base):
     day = Column(Date, nullable=False, index=True)
     meal = Column(String(12), default="snack")      # breakfast | lunch | dinner | snack
     name = Column(String(200), nullable=False)
-    amount = Column(String(100), nullable=True)     # "1 cup", "2 slices"
+    amount = Column(String(100), nullable=True)     # "1 cup", "2 slices": one serving
+    servings = Column(Float, default=1.0)            # how many of that amount; kcal and macros are the totals
     kcal = Column(Float, default=0)
     protein = Column(Float, default=0)
     carbs = Column(Float, default=0)

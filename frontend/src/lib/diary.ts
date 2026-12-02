@@ -29,13 +29,15 @@ export interface Totals { kcal: number; protein: number; carbs: number; fat: num
 
 export interface FoodEntry {
   id: number; day: string; meal: Meal; name: string; amount: string | null
+  /** how many of `amount`; kcal and the macros are the totals */
+  servings: number
   kcal: number; protein: number; carbs: number; fat: number
   fiber: number | null; sugar: number | null
   source: 'manual' | 'photo' | 'ai' | 'search' | 'barcode' | 'saved' | 'plan'; photo_url: string | null
   meal_plan_id?: number | null   // source 'plan': one serving of the family's planned meal
 }
 export type EntryInput = Pick<FoodEntry, 'day' | 'meal' | 'name'> &
-  Partial<Pick<FoodEntry, 'amount' | 'kcal' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar' | 'source' | 'photo_url'>>
+  Partial<Pick<FoodEntry, 'amount' | 'servings' | 'kcal' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar' | 'source' | 'photo_url'>>
 
 export interface DaySummary {
   day: string; entries: FoodEntry[]; totals: Totals; meals: Record<Meal, Totals>
@@ -242,3 +244,10 @@ export function showMinutes(m: number): string {
   const h = Math.floor(m / 60), r = Math.round(m % 60)
   return h ? `${h} h${r ? ` ${r} min` : ''}` : `${r} min`
 }
+
+/** The next servings count up or down: by halves under one, whole servings above */
+export function stepServings(n: number, dir: 1 | -1): number {
+  if (dir > 0) return n < 1 ? Math.min(1, n + 0.5) : Math.floor(n) + 1
+  return n > 1 ? Math.ceil(n) - 1 : Math.max(0.5, n - 0.5)
+}
+export const showServings = (n: number) => (n === 0.5 ? '½' : Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10))

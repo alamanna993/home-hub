@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, Droplets, MoreHorizontal, Plus, Scale, Settings2, Undo2, Users, X } from 'lucide-react'
+import { BookmarkPlus, ChevronLeft, ChevronRight, Copy, Droplets, Minus, MoreHorizontal, Plus, Scale, Settings2, Undo2, Users, X } from 'lucide-react'
 import { Badge, Button, Dialog, EmptyState, IconButton, Input, Menu, Page, PageHeader, Panel, Skeleton } from '../../components/ui'
 import { CalorieRing, MacroBars } from '../../components/diary/charts'
 import FoodSheet from '../../components/diary/FoodSheet'
@@ -10,7 +10,7 @@ import DiaryTabs from './DiaryTabs'
 import { errorText, mediaUrl } from '../../lib/api'
 import {
   addDays, addWater, copyEntries, dayLabel, deleteEntry, deleteWater, getDiaryDay, MEALS, mlToOz, ozToMl, round,
-  deleteWorkout, saveMeal, showDistance, showMinutes, showWater, todayYmd, type DaySummary, type FoodEntry, type Meal,
+  deleteWorkout, saveMeal, showDistance, showMinutes, showServings, showWater, stepServings, todayYmd, updateEntry, type DaySummary, type FoodEntry, type Meal,
   type WorkoutEntry,
 } from '../../lib/diary'
 import { cn } from '../../lib/utils'
@@ -48,6 +48,14 @@ export default function DiaryDay() {
     try {
       await deleteEntry(e.id)
       toast.success(e.source === 'plan' ? `Removed ${e.name}. It won't be added back.` : `Removed ${e.name}`)
+      load()
+    } catch (err) { toast.error(errorText(err)) }
+  }
+  /** One cheese stick becomes two: the calories and macros scale with it (on the server, from the stored totals) */
+  async function setServings(e: FoodEntry, n: number) {
+    try {
+      const r = await updateEntry(e.id, { servings: n })
+      toast.success(`${r.name} ×${showServings(r.servings)} · ${round(r.kcal)} kcal`)
       load()
     } catch (err) { toast.error(errorText(err)) }
   }
@@ -129,20 +137,25 @@ export default function DiaryDay() {
                       <li key={e.id} className="flex items-center gap-3 px-4 py-2.5">
                         {e.photo_url && <img src={mediaUrl(e.photo_url, true)} alt="" className="h-10 w-10 shrink-0 rounded-control object-cover" loading="lazy" />}
                         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setSheet({ meal: e.meal, editing: e })}>
-                          <p className="truncate font-medium text-ink">{e.name}</p>
+                          <p className="truncate font-medium text-ink">
+                            {e.name}{e.servings !== 1 && <span className="tnum ml-1.5 font-semibold text-action">×{showServings(e.servings)}</span>}
+                          </p>
                           <p className="flex min-w-0 items-center gap-1.5 text-ui text-muted tnum">
                             {e.source === 'plan' && <Badge tone="action" icon={Users} className="shrink-0">Family plan</Badge>}
                             <span className="truncate">
-                              {[e.amount, `C ${round(e.carbs)}`, `P ${round(e.protein)}`, `F ${round(e.fat)}`, e.source === 'photo' || e.source === 'ai' || e.source === 'plan' ? 'estimate' : null].filter(Boolean).join(' · ')}
+                              {[e.amount && e.servings !== 1 ? `${showServings(e.servings)} × ${e.amount}` : e.amount, `C ${round(e.carbs)}`, `P ${round(e.protein)}`, `F ${round(e.fat)}`, e.source === 'photo' || e.source === 'ai' || e.source === 'plan' ? 'estimate' : null].filter(Boolean).join(' · ')}
                             </span>
                           </p>
                         </button>
                         <span className="tnum shrink-0 text-sm font-medium text-ink">{round(e.kcal)}</span>
+                        <IconButton icon={Plus} size="sm" label={`Add another ${e.name} (one more serving)`} onClick={() => setServings(e, stepServings(e.servings, 1))} />
                         {e.source === 'plan' && (
                           <IconButton icon={X} size="sm" label={`I didn't have ${e.name}: remove it`} onClick={() => remove(e)} />
                         )}
                         <Menu label={`More for ${e.name}`} trigger={<IconButton icon={MoreHorizontal} label={`More for ${e.name}`} size="sm" />}
                           items={[{ label: 'Change', onSelect: () => setSheet({ meal: e.meal, editing: e }) },
+                            { label: 'One more serving', icon: Plus, onSelect: () => setServings(e, stepServings(e.servings, 1)) },
+                            { label: 'One fewer serving', icon: Minus, disabled: e.servings <= 0.5, onSelect: () => setServings(e, stepServings(e.servings, -1)) },
                             { separator: true }, { label: 'Remove', danger: true, onSelect: () => remove(e) }]} />
                       </li>
                     ))}

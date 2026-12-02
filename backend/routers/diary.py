@@ -199,6 +199,7 @@ class EntryIn(BaseModel):
     meal: str = "snack"
     name: str
     amount: Optional[str] = None
+    servings: float = 1          # the numbers below are the totals for this many
     kcal: float = 0
     protein: float = 0
     carbs: float = 0
@@ -218,6 +219,7 @@ class EntryPatch(BaseModel):
     meal: Optional[str] = None
     name: Optional[str] = None
     amount: Optional[str] = None
+    servings: Optional[float] = None   # alone: the numbers are scaled to match (2 cheese sticks -> 3)
     kcal: Optional[float] = None
     protein: Optional[float] = None
     carbs: Optional[float] = None
@@ -227,11 +229,12 @@ class EntryPatch(BaseModel):
 
 
 SOURCES = ("manual", "photo", "ai", "search", "barcode", "saved", "plan")
+MACRO_FIELDS = ("kcal", "protein", "carbs", "fat", "fiber", "sugar")
 
 
 def entry_to_dict(e: FoodEntry) -> dict:
     return {"id": e.id, "day": e.day.isoformat(), "meal": e.meal, "name": e.name, "amount": e.amount,
-            "kcal": e.kcal or 0, "protein": e.protein or 0, "carbs": e.carbs or 0, "fat": e.fat or 0,
+            "servings": e.servings or 1, "kcal": e.kcal or 0, "protein": e.protein or 0, "carbs": e.carbs or 0, "fat": e.fat or 0,
             "fiber": e.fiber, "sugar": e.sugar, "source": e.source, "photo_url": e.photo_url,
             "meal_plan_id": e.meal_plan_id}
 
@@ -258,6 +261,11 @@ def _clean(model, partial: bool = False) -> dict:
         raise HTTPException(status_code=400, detail="Give the food a name")
     if model.amount is not None:
         out["amount"] = model.amount.strip()[:100] or None
+    sv = getattr(model, "servings", None)
+    if sv is not None:
+        if not (0.1 <= sv <= 50):
+            raise HTTPException(status_code=400, detail="Servings should be between 0.1 and 50")
+        out["servings"] = round(float(sv), 2)
     if getattr(model, "day", None) is not None:
         out["day"] = _check_day(model.day)
     return out
@@ -290,7 +298,15 @@ def _own_entry(db: Session, user: User, entry_id: int) -> FoodEntry:
 @router.patch("/entries/{entry_id}")
 def update_entry(entry_id: int, data: EntryPatch, user: User = Depends(diary_user), db: Session = Depends(get_db)):
     e = _own_entry(db, user, entry_id)
-    for k, v in _clean(data, partial=True).items():
+    vals = _clean(data, partial=True)
+    if "servings" in vals and not any(k in vals for k in MACRO_FIELDS):
+        # Only the count changed ("I had 3, not 1"): the numbers follow it
+        ratio = vals["servings"] / (e.servings or 1)
+        for k in MACRO_FIELDS:
+            v = getattr(e, k)
+            if v is not None:
+                setattr(e, k, round(v * ratio, 1))
+    for k, v in vals.items():
         setattr(e, k, v)
     db.commit()
     db.refresh(e)
@@ -319,7 +335,7 @@ def copy_entries(data: CopyIn, user: User = Depends(diary_user), db: Session = D
     src = q.order_by(FoodEntry.id).all()
     if not src:
         raise HTTPException(status_code=404, detail="Nothing was logged then")
-    rows = [FoodEntry(user_id=user.id, day=to_day, meal=s.meal, name=s.name, amount=s.amount, kcal=s.kcal,
+    rows = [FoodEntry(user_id=user.id, day=to_day, meal=s.meal, name=s.name, amount=s.amount, servings=s.servings or 1, kcal=s.kcal,
                       protein=s.protein, carbs=s.carbs, fat=s.fat, fiber=s.fiber, sugar=s.sugar,
                       source=s.source, photo_url=s.photo_url) for s in src]
     db.add_all(rows)
