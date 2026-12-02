@@ -10,7 +10,7 @@
     --canvas: 238 235 230;       /* #EEEBE6 warm linen */
     --surface: 250 248 245;      /* #FAF8F5 soft off-white, never pure white */
     --ink: 37 40 45;             /* #25282D */
-    --muted: 98 102 109;         /* #62666D */
+    --muted: 82 86 93;           /* #52565D: secondary text, easier to read */
     --line: 220 216 209;         /* #DCD8D1 */
     --action: 61 90 128;         /* #3D5A80 dusk blue */
     --action-hover: 48 73 105;   /* #304969 */
@@ -29,7 +29,7 @@
     --canvas: 23 25 28;          /* #17191C */
     --surface: 31 34 38;         /* #1F2226 */
     --ink: 231 228 223;          /* #E7E4DF */
-    --muted: 154 156 161;        /* #9A9CA1 */
+    --muted: 174 176 181;        /* #AEB0B5: secondary text, easier to read */
     --line: 48 52 58;            /* #30343A */
     --action: 143 175 214;       /* #8FAFD6 */
     --action-hover: 169 195 226; /* #A9C3E2 */

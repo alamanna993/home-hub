@@ -137,7 +137,7 @@ export default function DiaryDay() {
                       <li key={e.id} className="flex items-center gap-3 px-4 py-2.5">
                         {e.photo_url && <img src={mediaUrl(e.photo_url, true)} alt="" className="h-10 w-10 shrink-0 rounded-control object-cover" loading="lazy" />}
                         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setSheet({ meal: e.meal, editing: e })}>
-                          <p className="truncate font-medium text-ink">
+                          <p className="line-clamp-2 break-words text-base font-medium leading-snug text-ink lg:truncate lg:text-sm">
                             {e.name}{e.servings !== 1 && <span className="tnum ml-1.5 font-semibold text-action">×{showServings(e.servings)}</span>}
                           </p>
                           <p className="flex min-w-0 items-center gap-1.5 text-ui text-muted tnum">
@@ -147,8 +147,9 @@ export default function DiaryDay() {
                             </span>
                           </p>
                         </button>
-                        <span className="tnum shrink-0 text-sm font-medium text-ink">{round(e.kcal)}</span>
-                        <IconButton icon={Plus} size="sm" label={`Add another ${e.name} (one more serving)`} onClick={() => setServings(e, stepServings(e.servings, 1))} />
+                        <span className="tnum shrink-0 text-base font-semibold text-ink lg:text-sm lg:font-medium">{round(e.kcal)}</span>
+                        <IconButton icon={Plus} size="sm" variant="secondary" className="text-action lg:text-action"
+                          label={`Add another ${e.name} (one more serving)`} onClick={() => setServings(e, stepServings(e.servings, 1))} />
                         {e.source === 'plan' && (
                           <IconButton icon={X} size="sm" label={`I didn't have ${e.name}: remove it`} onClick={() => remove(e)} />
                         )}

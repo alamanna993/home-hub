@@ -21,16 +21,17 @@ export const buttonVariants: Record<ButtonVariant, string> = {
   danger: 'bg-danger text-action-on hover:bg-danger-hover',
 }
 
+// Phones (below lg) get fingertip-sized buttons and 16 px text; desktops keep the compact sizes
 const sizes: Record<ButtonSize, string> = {
-  sm: 'h-9 lg:h-8 px-3 text-ui gap-1.5',
-  md: 'h-11 lg:h-10 px-4 text-sm gap-2',
+  sm: 'h-11 lg:h-8 px-3.5 lg:px-3 text-sm lg:text-ui gap-2 lg:gap-1.5',
+  md: 'h-12 lg:h-10 px-4 text-base lg:text-sm gap-2',
 }
+const iconClass: Record<ButtonSize, string> = { sm: 'h-[18px] w-[18px] lg:h-3.5 lg:w-3.5', md: 'h-5 w-5 lg:h-4 lg:w-4' }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   { variant = 'secondary', size = 'md', icon: Icon, loading, disabled, className, children, type = 'button', ...rest },
   ref,
 ) {
-  const iconSize = size === 'sm' ? 14 : 16
   return (
     <button
       ref={ref}
@@ -44,7 +45,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       )}
       {...rest}
     >
-      {loading ? <Loader2 size={iconSize} className="animate-spin" aria-hidden /> : Icon && <Icon size={iconSize} aria-hidden />}
+      {loading ? <Loader2 className={cn('animate-spin', iconClass[size])} aria-hidden /> : Icon && <Icon className={iconClass[size]} aria-hidden />}
       {children}
     </button>
   )
@@ -69,15 +70,16 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       aria-label={label}
       title={title ?? label}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-control text-muted transition-colors duration-100',
+        // darker on phones, where faint grey icons are hard to see in a hand
+        'inline-flex shrink-0 items-center justify-center rounded-control text-ink/80 lg:text-muted transition-colors duration-100',
         'hover:text-ink disabled:pointer-events-none disabled:opacity-50',
         variant === 'ghost' ? 'hover:bg-ink/[0.06]' : 'border border-line bg-surface hover:bg-ink/[0.04]',
-        size === 'sm' ? 'h-9 w-9 lg:h-8 lg:w-8' : 'h-11 w-11 lg:h-10 lg:w-10',
+        size === 'sm' ? 'h-11 w-11 lg:h-8 lg:w-8' : 'h-12 w-12 lg:h-10 lg:w-10',
         className,
       )}
       {...rest}
     >
-      <Icon size={size === 'sm' ? 16 : 18} aria-hidden />
+      <Icon className={size === 'sm' ? 'h-5 w-5 lg:h-4 lg:w-4' : 'h-6 w-6 lg:h-[18px] lg:w-[18px]'} aria-hidden />
     </button>
   )
 })

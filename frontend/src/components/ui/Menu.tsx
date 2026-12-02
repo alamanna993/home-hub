@@ -101,7 +101,7 @@ export function Menu({ trigger, items, align = 'end', side = 'bottom', label, cl
             transition={{ duration: 0.12 }}
             className={cn(
               // text-left: menus often sit in right-aligned table cells
-              'absolute z-50 min-w-[12rem] rounded-control border border-line bg-surface p-1 text-left shadow-overlay',
+              'absolute z-50 min-w-[15rem] lg:min-w-[12rem] rounded-control border border-line bg-surface p-1 text-left shadow-overlay',
               side === 'bottom' ? 'top-full mt-1' : 'bottom-full mb-1',
               align === 'end' ? 'right-0' : 'left-0',
             )}
@@ -123,13 +123,13 @@ export function Menu({ trigger, items, align = 'end', side = 'bottom', label, cl
                     if ((e.key === 'Enter' || e.key === ' ') && !item.disabled) { e.preventDefault(); close(); item.onSelect() }
                   }}
                   className={cn(
-                    'flex h-9 lg:h-8 cursor-default select-none items-center gap-2 rounded px-2 text-sm outline-none',
+                    'flex h-12 lg:h-8 cursor-default select-none items-center gap-3 lg:gap-2 rounded px-3 lg:px-2 text-base lg:text-sm outline-none',
                     'focus:bg-ink/[0.06] hover:bg-ink/[0.06]',
                     item.danger ? 'text-danger' : 'text-ink',
                     item.disabled && 'pointer-events-none opacity-50',
                   )}
                 >
-                  {Icon && <Icon size={16} aria-hidden className={item.danger ? '' : 'text-muted'} />}
+                  {Icon && <Icon aria-hidden className={cn('h-5 w-5 lg:h-4 lg:w-4', item.danger ? '' : 'text-ink/70 lg:text-muted')} />}
                   <span className="flex-1 truncate">{item.label}</span>
                   {item.hint && <span className="text-xs text-muted">{item.hint}</span>}
                   {radio && <Check size={15} aria-hidden className={cn('text-action', !item.checked && 'invisible')} />}
