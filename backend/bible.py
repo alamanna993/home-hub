@@ -106,9 +106,11 @@ def _version(c, v: str | None) -> str:
 def _book(c, raw: str):
     s = re.sub(r"\s+", " ", raw.strip().lower().rstrip("."))
     num = ""
-    m = re.match(r"^(1|2|3|i{1,3}|first|second|third)\s*(.+)$", s)
-    if m and m.group(2) and not m.group(2)[0].isdigit():
-        num, s = NUMBERED[m.group(1)], m.group(2).strip()
+    # "1 John" / "1john", or "I John" / "first John". A Roman numeral or a word needs a space after it, or
+    # "Isaiah" would read as "I saiah" (1 Saiah) and not be found.
+    m = re.match(r"^(?:(1|2|3)\s*|(i{1,3}|first|second|third)\s+)(.+)$", s)
+    if m and m.group(3) and not m.group(3)[0].isdigit():
+        num, s = NUMBERED[m.group(1) or m.group(2)], m.group(3).strip()
     s = ALIASES.get(s, s)
     want = (num + " " + s).strip().lower() if num else s.lower()
     books = c.execute("SELECT id, name, osis_id FROM books ORDER BY canon_order").fetchall()

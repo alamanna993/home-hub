@@ -1,5 +1,7 @@
 """Today's scripture for the dashboard, from the offline Bible (same passage Emerald gives for 'daily'), in each
 person's own choice of version. Everything here reads the local SQLite copy: no internet needed."""
+import datetime
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,6 +14,7 @@ from database import get_db
 from models import User
 
 router = APIRouter(prefix="/bible", tags=["bible"])
+logger = logging.getLogger("homehub")
 
 
 @router.get("/daily")
@@ -20,10 +23,17 @@ def daily_verse(version: Optional[str] = None, user: User = Depends(get_current_
     if not bible.available():
         return {"available": False}
     chosen = bible.normalize(version) or bible.normalize(user.bible_version) or bible.label(bible.DEFAULT)
-    try:
-        return {"available": True, "chosen": chosen, **bible.passage(bible.daily_reference(), chosen)}
-    except bible.BibleError:
-        return {"available": False}
+    # Today's passage; if it can't be read (a gap in one version, a bad reference), the next one on the list,
+    # so the card is never blank because of one passage
+    today = datetime.date.today()
+    for ahead in range(len(bible.DAILY)):
+        ref = bible.daily_reference(today + datetime.timedelta(days=ahead))
+        for code in dict.fromkeys((chosen, bible.label(bible.DEFAULT))):
+            try:
+                return {"available": True, "chosen": chosen, **bible.passage(ref, code)}
+            except bible.BibleError as e:
+                logger.warning("Verse of the day: %s (%s) couldn't be read: %s", ref, code, e)
+    return {"available": False}
 
 
 @router.get("/versions")
