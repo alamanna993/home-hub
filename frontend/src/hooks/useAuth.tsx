@@ -33,6 +33,8 @@ interface AuthContext extends AuthState {
   member: LinkedPerson | null
   /** Ask the server again (after linking themselves, say) */
   refreshMe: () => void
+  /** Their login name changed: keep this device signed in under the new name */
+  renamed: (username: string) => void
   /** False until the server has said whether this device is still signed in */
   ready: boolean
 }
@@ -120,6 +122,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{ ...auth, login, signedIn, changedPassword, logout, ready, kind, member,
       refreshMe: () => setMeTick(n => n + 1),
+      renamed: (username: string) => {
+        try { localStorage.setItem('hh_user', username) } catch { /* fine */ }
+        setAuth(a => ({ ...a, username })); setMeTick(n => n + 1)
+      },
       isAuthenticated: !!auth.token, isAdmin: (auth.role || 'admin') === 'admin' }}>
       {children}
     </Ctx.Provider>

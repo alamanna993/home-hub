@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
-import { Cloud, KeyRound, Link2, MonitorSmartphone, MoreHorizontal, Plus, ShieldCheck, ShieldOff, Trash2, UserCog, UserRound } from 'lucide-react'
+import { Cloud, KeyRound, Link2, MonitorSmartphone, MoreHorizontal, Pencil, Plus, ShieldCheck, ShieldOff, Trash2, UserCog, UserRound } from 'lucide-react'
 import { Badge, Button, ConfirmDialog, Dialog, Field, IconButton, Input, Menu, Panel, Select } from './ui'
 import { useAuth } from '../hooks/useAuth'
 import {
@@ -29,9 +29,10 @@ export default function LoginsAdmin() {
 }
 
 function UsersPanel({ users, onChange }: { users: AppUser[]; onChange: () => void }) {
-  const { username: me, refreshMe } = useAuth()
+  const { username: me, refreshMe, renamed } = useAuth()
   const [family, setFamily] = useState<FamilyMember[]>([])
   const [personFor, setPersonFor] = useState<AppUser | null>(null)
+  const [renaming, setRenaming] = useState<AppUser | null>(null)
   useEffect(() => { getFamily().then(setFamily).catch(() => {}) }, [])
   const personOf = (u: AppUser) => family.find(m => m.id === u.family_member_id)
   const [form, setForm] = useState({ username: '', password: '', role: 'member', email: '' })
@@ -77,6 +78,7 @@ function UsersPanel({ users, onChange }: { users: AppUser[]; onChange: () => voi
             </div>
             <Menu label={`More for ${u.username}`} trigger={<IconButton icon={MoreHorizontal} label={`More for ${u.username}`} size="sm" />}
               items={[
+                { label: 'Rename…', icon: Pencil, onSelect: () => setRenaming(u) },
                 { label: 'Person and account type…', icon: UserRound, onSelect: () => setPersonFor(u) },
                 { label: 'Reset password…', icon: KeyRound, onSelect: () => setResetting(u) },
                 { label: u.email ? 'Change Cloudflare email…' : 'Link Cloudflare email…', icon: Link2, onSelect: () => setEmailFor(u) },
@@ -105,6 +107,8 @@ function UsersPanel({ users, onChange }: { users: AppUser[]; onChange: () => voi
 
       <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} onDone={onChange} />
       <EmailDialog user={emailFor} onClose={() => setEmailFor(null)} onDone={onChange} />
+      <RenameDialog user={renaming} person={renaming ? personOf(renaming) : undefined} onClose={() => setRenaming(null)}
+        onDone={(newName) => { onChange(); getFamily().then(setFamily).catch(() => {}); if (renaming?.username === me) renamed(newName) }} />
       <PersonDialog user={personFor} users={users} family={family} onClose={() => setPersonFor(null)}
         onDone={() => { onChange(); if (personFor?.username === me) refreshMe() }} />
       <ConfirmDialog open={!!twoFa} onClose={() => setTwoFa(null)} title={`Reset two-step sign-in for ${twoFa?.username}?`}
@@ -152,6 +156,46 @@ function ResetPasswordDialog({ user, onClose, onDone }: { user: AppUser | null; 
           They choose their own password when they next sign in
         </label>
       </div>
+    </Dialog>
+  )
+}
+
+/** An admin renames a login: the name HomeHub shows (their person) and the login name they sign in with. */
+function RenameDialog({ user, person, onClose, onDone }: {
+  user: AppUser | null; person?: FamilyMember; onClose: () => void; onDone: (username: string) => void
+}) {
+  const [shown, setShown] = useState('')
+  const [login, setLogin] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setShown(person?.name ?? ''); setLogin(user?.username ?? '') }, [user, person])
+  const service = user?.account_kind === 'service'
+  const shownChanged = !service && shown.trim() !== '' && shown.trim() !== (person?.name ?? '')
+  const loginChanged = login.trim() !== '' && login.trim() !== (user?.username ?? '')
+
+  async function save() {
+    setBusy(true)
+    try {
+      const r = await updateUser(user!.id, { ...(shownChanged ? { display_name: shown.trim() } : {}), ...(loginChanged ? { username: login.trim() } : {}) })
+      toast.success('Saved'); onDone(r.username); onClose()
+    } catch (e) { toast.error(errorText(e)) } finally { setBusy(false) }
+  }
+  return (
+    <Dialog open={!!user} onClose={onClose} title={`Rename ${user?.username}`}
+      description="Their devices stay signed in. Chores and calendar events follow the new name."
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" loading={busy} disabled={!shownChanged && !loginChanged} onClick={save}>Save</Button></>}>
+      <form className="space-y-4" onSubmit={e => { e.preventDefault(); save() }}>
+        {!service && (
+          <Field label="Name HomeHub shows" hint={person ? 'Their person on the chore chart.' : "They aren't on the chore chart yet: this adds them."}>
+            <Input value={shown} onChange={e => setShown(e.target.value)} maxLength={100} placeholder="e.g. Maria" />
+          </Field>
+        )}
+        <Field label="Login name" hint={user?.username === 'admin' ? "The 'admin' login keeps its name: the chat bots act as it." : 'What they type to sign in at home. No spaces.'}>
+          <Input value={login} onChange={e => setLogin(e.target.value)} maxLength={40} autoCapitalize="none" spellCheck={false}
+            disabled={user?.username === 'admin'} />
+        </Field>
+        <button type="submit" hidden />
+      </form>
     </Dialog>
   )
 }

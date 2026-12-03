@@ -79,3 +79,30 @@ def delete_member(member_id: int, db: Session = Depends(get_db)):
     db.delete(member)
     db.commit()
     return {"ok": True}
+
+
+def rename_member(db: Session, member: FamilyMember, new_name: str) -> None:
+    """Rename a person and carry everything that names them along: chores (and stand-ins), check-offs, and the
+    "Who" on calendar events. The caller commits."""
+    from models import CalendarEvent, ChoreCompletion
+    new_name = (new_name or "").strip()[:100]
+    if not new_name:
+        raise HTTPException(status_code=400, detail="Name cannot be empty")
+    clash = db.query(FamilyMember).filter(FamilyMember.name.ilike(new_name), FamilyMember.id != member.id).first()
+    if clash:
+        raise HTTPException(status_code=400, detail=f"Someone in the family is already called {clash.name}")
+    old = member.name
+    member.name = new_name
+    if old == new_name:
+        return
+    # row by row (not bulk updates), so Emerald's Undo sees every change
+    for c in db.query(Chore).filter((Chore.assigned_to == old) | (Chore.override_assigned_to == old)).all():
+        if c.assigned_to == old:
+            c.assigned_to = new_name
+        if c.override_assigned_to == old:
+            c.override_assigned_to = new_name
+    for done in db.query(ChoreCompletion).filter(ChoreCompletion.completed_by == old).all():
+        done.completed_by = new_name
+    for ev in db.query(CalendarEvent).filter(CalendarEvent.people.isnot(None)).all():
+        if ev.people and old in ev.people:
+            ev.people = [new_name if p == old else p for p in ev.people]

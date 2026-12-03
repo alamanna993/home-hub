@@ -173,7 +173,7 @@ def get_current_user(
             note_pending_email(db, email)
             raise unlinked(email)
         payload = decode_token(token) if token else None
-        sid = payload.get("sid") if payload and payload.get("sub") == user.username else None
+        sid = payload.get("sid") if payload else None
         session = db.query(LoginSession).filter(LoginSession.id == sid).first() if sid is not None else None
         if session is not None and active(session) and session.user_id == user.id:
             touch(db, session)
@@ -190,9 +190,13 @@ def get_current_user(
     if not username or payload.get("mfa"):   # a half-finished 2FA sign-in is not a sign-in
         raise credentials_exc
     user = db.query(User).filter(User.username == username).first()
+    sid = payload.get("sid")
+    if not user and sid is not None:
+        # The login was renamed since this token was made: the device's own session still says who it is
+        session = db.query(LoginSession).filter(LoginSession.id == sid).first()
+        user = db.get(User, session.user_id) if active(session) else None
     if not user:
         raise credentials_exc
-    sid = payload.get("sid")
     if sid is not None:   # tokens from before device sessions have no sid and simply run out after 7 days
         session = db.query(LoginSession).filter(LoginSession.id == sid).first()
         if not active(session) or session.user_id != user.id:

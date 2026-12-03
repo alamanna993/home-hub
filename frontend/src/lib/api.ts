@@ -320,6 +320,7 @@ export const deleteUser = (id: number) =>
   api.delete(`/auth/users/${id}`).then(r => r.data)
 export const updateUser = (id: number, data: {
   role?: string; email?: string; account_kind?: 'person' | 'service'; family_member_id?: number | null
+  username?: string; display_name?: string
 }) =>
   api.patch<AppUser>(`/auth/users/${id}`, data).then(r => r.data)
 export const resetUserPassword = (id: number, password: string, must_change: boolean) =>
@@ -569,6 +570,9 @@ export interface MyCalendar {
 export const getMeToday = () => api.get<MeToday>('/me/today').then(r => r.data)
 export const getPeopleToPick = () => api.get<PersonToPick[]>('/me/people').then(r => r.data)
 export const linkMe = (member_id: number) => api.post('/me/link', { member_id }).then(r => r.data)
+/** Change my own name (what HomeHub shows) and/or my login name */
+export const renameMe = (data: { display_name?: string; username?: string }) =>
+  api.put<{ username: string; member: MeToday['member'] }>('/me/name', data).then(r => r.data)
 export const getMyCalendars = () => api.get<MyCalendar[]>('/me/calendars').then(r => r.data)
 export const addMyCalendar = (data: { name: string; url: string; color?: string; share_with_family?: boolean }) =>
   api.post<MyCalendar>('/me/calendars', data).then(r => r.data)

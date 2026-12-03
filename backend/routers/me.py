@@ -65,6 +65,24 @@ def link_me(data: LinkIn, db: Session = Depends(get_db), user: User = Depends(me
     return _member_out(db, user)
 
 
+class NameIn(BaseModel):
+    display_name: Optional[str] = None
+    username: Optional[str] = None
+
+
+@router.put("/name")
+def rename_me(data: NameIn, db: Session = Depends(get_db), user: User = Depends(me_user)):
+    """Change my own name (what HomeHub shows) and/or my login name."""
+    from routers.auth import _member_out, rename_login, set_display_name
+    row = db.get(User, user.id)
+    if data.username is not None:
+        rename_login(db, row, data.username)
+    if data.display_name is not None:
+        set_display_name(db, row, data.display_name)
+    db.commit()
+    return {"username": row.username, "member": _member_out(db, row)}
+
+
 # ------------------------------------------------------------------ my calendars
 class CalendarIn(BaseModel):
     name: str

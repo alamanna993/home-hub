@@ -6,6 +6,7 @@ Two ways in, depending on how HomeHub was reached:
 - On the home network (or Tailscale): a password, then a 6-digit code from an authenticator app. This needs no
   internet, so HomeHub still works when the internet is down. Someone without 2FA yet sets it up right then.
 The bots use the internal API key and are not affected."""
+import re
 import time
 from collections import defaultdict, deque
 from datetime import datetime
@@ -339,6 +340,8 @@ class UserPatch(BaseModel):
     email: Optional[str] = None       # "" unlinks
     family_member_id: Optional[int] = None   # null unlinks (send it explicitly)
     account_kind: Optional[str] = None       # person | service
+    username: Optional[str] = None           # the login name
+    display_name: Optional[str] = None       # the name HomeHub shows (their chore-chart person)
 
 
 @router.patch("/users/{user_id}")
@@ -361,6 +364,8 @@ def update_user(user_id: int, data: UserPatch, db: Session = Depends(get_db), cu
         user.email = email
         if email:
             db.query(CfPendingEmail).filter(CfPendingEmail.email == email).delete()
+    if data.username is not None:
+        rename_login(db, user, data.username)
     sent = data.model_dump(exclude_unset=True)
     if "family_member_id" in sent:
         link_member(db, user, data.family_member_id)
@@ -368,9 +373,52 @@ def update_user(user_id: int, data: UserPatch, db: Session = Depends(get_db), cu
         if data.account_kind not in ("person", "service"):
             raise HTTPException(status_code=400, detail="Account type is person or service")
         user.account_kind = data.account_kind
+    if data.display_name is not None:
+        set_display_name(db, user, data.display_name)
     db.commit()
     return {"id": user.id, "username": user.username, "role": user.role or "admin", "email": user.email,
             "account_kind": user.account_kind or "person", "family_member_id": user.family_member_id}
+
+
+LOGIN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$")
+
+
+def rename_login(db: Session, user: User, new: str) -> None:
+    """Change the name typed to sign in. Signed-in devices stay signed in (their session says who they are)."""
+    new = (new or "").strip()
+    if new == user.username:
+        return
+    if user.username == "admin":
+        raise HTTPException(status_code=400, detail="The 'admin' login keeps its name (the chat bots act as it)")
+    if not LOGIN_NAME.match(new):
+        raise HTTPException(status_code=400, detail="A login name is 2 to 40 letters or numbers (dots, dashes and underscores are fine; no spaces)")
+    if db.query(User).filter(func.lower(User.username) == new.lower(), User.id != user.id).first():
+        raise HTTPException(status_code=400, detail=f"There's already a login called {new}")
+    user.username = new
+
+
+def set_display_name(db: Session, user: User, name: str) -> None:
+    """The name HomeHub shows for this login: their person on the chore chart. Renames that person (chores and
+    events follow); a login with no person yet gets one (or is linked to a free person already called that)."""
+    from models import FamilyMember
+    from routers.family import rename_member
+    name = (name or "").strip()[:100]
+    if not name:
+        raise HTTPException(status_code=400, detail="Name cannot be empty")
+    if (user.account_kind or "person") == "service":
+        raise HTTPException(status_code=400, detail="A shared screen has no person to name")
+    me = db.get(FamilyMember, user.family_member_id) if user.family_member_id else None
+    if me:
+        rename_member(db, me, name)
+        return
+    same = db.query(FamilyMember).filter(FamilyMember.name.ilike(name)).first()
+    if same:
+        link_member(db, user, same.id)       # refuses if someone else already is that person
+        return
+    m = FamilyMember(name=name)
+    db.add(m)
+    db.flush()
+    user.family_member_id = m.id
 
 
 def link_member(db: Session, user: User, member_id: Optional[int]) -> None:

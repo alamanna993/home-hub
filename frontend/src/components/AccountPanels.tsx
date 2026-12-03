@@ -5,7 +5,7 @@ import toast from 'react-hot-toast'
 import { KeyRound, MonitorSmartphone, ShieldCheck, ShieldAlert } from 'lucide-react'
 import { Badge, Button, ConfirmDialog, Dialog, Field, Input, Panel } from './ui'
 import { useAuth } from '../hooks/useAuth'
-import { errorText, getDevices, getMySecurity, newRecoveryCodes, signOutDevice, type MySecurity, type SignedInDevice } from '../lib/api'
+import { errorText, getDevices, getMySecurity, newRecoveryCodes, renameMe, signOutDevice, type MySecurity, type SignedInDevice } from '../lib/api'
 import { timeAgo } from '../lib/utils'
 import RecoveryCodes from './RecoveryCodes'
 
@@ -59,6 +59,45 @@ export function DevicesPanel() {
         description={removing?.current ? 'You will need to sign in again here.' : `${removing?.username} will need to sign in again on it.`}
         confirmLabel="Sign out"
         onConfirm={() => signOut(removing!)} />
+    </Panel>
+  )
+}
+
+/** Your name: what HomeHub shows (your person on the chore chart) and the login name you sign in with */
+export function NamePanel() {
+  const { username, member, kind, renamed, refreshMe } = useAuth()
+  const [shown, setShown] = useState('')
+  const [login, setLogin] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setShown(member?.name ?? '') }, [member?.name])
+  useEffect(() => { setLogin(username ?? '') }, [username])
+  const shownChanged = kind !== 'service' && shown.trim() !== '' && shown.trim() !== (member?.name ?? '')
+  const loginChanged = login.trim() !== '' && login.trim() !== (username ?? '')
+
+  async function save() {
+    setBusy(true)
+    try {
+      const r = await renameMe({ ...(shownChanged ? { display_name: shown.trim() } : {}), ...(loginChanged ? { username: login.trim() } : {}) })
+      if (loginChanged) renamed(r.username); else refreshMe()
+      toast.success(loginChanged ? `Saved. Sign in as ${r.username} from now on.` : 'Name saved')
+    } catch (e) { toast.error(errorText(e, "Couldn't change the name")) } finally { setBusy(false) }
+  }
+  return (
+    <Panel title="Your name" description="Your name is what HomeHub shows: on your Me page, the chore chart and the calendar. Your login name is what you type to sign in at home.">
+      <form className="grid gap-3 sm:grid-cols-2 sm:items-start" onSubmit={e => { e.preventDefault(); save() }}>
+        {kind !== 'service' && (
+          <Field label="Your name" hint={member ? undefined : "You'll be added to the chore chart with this name."}>
+            <Input value={shown} onChange={e => setShown(e.target.value)} maxLength={100} autoComplete="name" placeholder="e.g. Maria" />
+          </Field>
+        )}
+        <Field label="Login name" hint={username === 'admin' ? "The 'admin' login keeps its name: the chat bots act as it." : 'Letters and numbers; no spaces. This phone stays signed in.'}>
+          <Input value={login} onChange={e => setLogin(e.target.value)} maxLength={40} autoComplete="username" autoCapitalize="none"
+            spellCheck={false} disabled={username === 'admin'} />
+        </Field>
+        <div className="sm:col-span-2">
+          <Button type="submit" variant="primary" loading={busy} disabled={!shownChanged && !loginChanged}>Save</Button>
+        </div>
+      </form>
     </Panel>
   )
 }

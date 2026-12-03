@@ -473,9 +473,12 @@ async def run(name: str, args: dict, db, source: str):
             return f"No family member matching '{args['name']}'."
         old = m.name
         if args.get("new_name"):
-            m.name = tidy(args["new_name"])
-            for c in db.query(Chore).filter(Chore.assigned_to == old).all():   # chores follow the new name
-                c.assigned_to = m.name
+            from fastapi import HTTPException
+            from routers.family import rename_member
+            try:
+                rename_member(db, m, tidy(args["new_name"]))   # chores, check-offs and calendar "Who" follow
+            except HTTPException as e:
+                return str(e.detail)
         if args.get("icon"):
             m.icon = args["icon"]
         if args.get("photo_url"):
