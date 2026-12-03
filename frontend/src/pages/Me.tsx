@@ -69,6 +69,9 @@ export default function Me() {
         </div>
       </header>
 
+      {/* Today's scripture first, in her own version (kept on the phone too, so it shows even offline) */}
+      <DailyVerse />
+
       {error && <p role="alert" className="rounded-panel border border-danger/30 bg-danger/[0.06] px-4 py-3 text-base text-danger">{error}</p>}
 
       {data && !data.member && <WhoAmI onDone={() => { refreshMe(); load() }} />}
@@ -124,7 +127,6 @@ export default function Me() {
       {/* My chores */}
       {data?.member && <MyChores chores={data.chores ?? []} who={data.member.name} onChanged={load} />}
 
-      <DailyVerse />
 
       {/* The family, one tap away */}
       <section aria-label="Family" className="overflow-hidden rounded-panel border border-line bg-surface">
