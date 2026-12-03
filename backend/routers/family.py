@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional
+from datetime import date
 from database import get_db
 from models import FamilyMember, Chore
 
@@ -13,6 +14,7 @@ class MemberCreate(BaseModel):
     icon: Optional[str] = None
     color: Optional[str] = None
     photo_url: Optional[str] = None
+    birthday: Optional[date] = None
 
 
 class MemberUpdate(BaseModel):
@@ -20,10 +22,12 @@ class MemberUpdate(BaseModel):
     icon: Optional[str] = None
     color: Optional[str] = None
     photo_url: Optional[str] = None   # send "" to remove the photo
+    birthday: Optional[date] = None   # send null to remove it
 
 
 def member_to_dict(m: FamilyMember) -> dict:
-    return {"id": m.id, "name": m.name, "icon": m.icon, "color": m.color, "photo_url": m.photo_url}
+    return {"id": m.id, "name": m.name, "icon": m.icon, "color": m.color, "photo_url": m.photo_url,
+            "birthday": m.birthday.isoformat() if m.birthday else None}
 
 
 @router.get("/")
@@ -38,7 +42,7 @@ def create_member(data: MemberCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Name is required")
     if db.query(FamilyMember).filter(FamilyMember.name.ilike(name)).first():
         raise HTTPException(status_code=400, detail="That family member already exists")
-    member = FamilyMember(name=name, icon=data.icon, color=data.color, photo_url=data.photo_url)
+    member = FamilyMember(name=name, icon=data.icon, color=data.color, photo_url=data.photo_url, birthday=data.birthday)
     db.add(member)
     db.commit()
     db.refresh(member)
@@ -54,6 +58,8 @@ def update_member(member_id: int, data: MemberUpdate, db: Session = Depends(get_
     if "name" in updates and not (updates["name"] or "").strip():
         raise HTTPException(status_code=400, detail="Name cannot be empty")
     old_name = member.name
+    if updates.get("birthday") and updates["birthday"] > date.today():
+        raise HTTPException(status_code=400, detail="That birthday is in the future")
     for field, value in updates.items():
         value = value.strip() if isinstance(value, str) else value
         setattr(member, field, (value or None) if field == "photo_url" else value)

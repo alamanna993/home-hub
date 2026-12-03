@@ -103,10 +103,26 @@ BIBLE_TOOLS = [   # offline: a SQLite copy on the server, so these work with no 
           {"words": _S("words to find"), "version": _S(VERSIONS), "book": _S("limit to one book, e.g. 'Psalms'"),
            "limit": _I("how many verses (default 8, max 25)")}, ["words"]),
 ]
-EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS + BIBLE_TOOLS
+_N = lambda d: {"type": "number", "description": d}  # noqa: E731
+WALL_TOOLS = [   # the kitchen wall: timers, countdowns and the weather it shows
+    _tool("start_timer", "Start a kitchen timer; it shows and chimes on the kitchen wall. 'set a 10 minute pasta "
+          "timer' -> minutes 10, label 'Pasta'.",
+          {"minutes": _N("how long, in minutes (0.5 = 30 seconds)"), "label": _S("what it's for, e.g. 'Pasta'")}, ["minutes"]),
+    _tool("list_timers", "The kitchen timers running now and how long each has left.", {}),
+    _tool("stop_timer", "Stop or cancel a kitchen timer.", {"label": _S("which timer, e.g. 'pasta'; leave out if only one")}),
+    _tool("add_countdown", "Add a countdown to the kitchen wall ('14 days until the road trip').",
+          {"title": _S("what it's for"), "date": _S("the day, YYYY-MM-DD")}, ["title", "date"]),
+    _tool("countdowns", "How many days until something: the family's countdowns, birthdays and holidays. Give 'what' to "
+          "ask about one thing ('Christmas', 'Leo's birthday'); leave it out for what's coming up in the next 60 days.",
+          {"what": _S("the thing to count down to")}),
+    _tool("weather_now", "The weather at home right now and today's high and low (what the kitchen wall shows).", {}),
+]
+WALL_NAMES = {t["function"]["name"] for t in WALL_TOOLS}
+EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS + BIBLE_TOOLS + WALL_TOOLS
 EXTRA_NAMES = {t["function"]["name"] for t in EXTRA_TOOLS}
 READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary", "diary_summary",
-             "diary_health_calc", "diary_food_lookup", "bible_lookup", "bible_search"}
+             "diary_health_calc", "diary_food_lookup", "bible_lookup", "bible_search",
+             "list_timers", "countdowns", "weather_now"}
 
 
 def _as_list(value) -> list[str]:
@@ -152,6 +168,8 @@ async def run(name: str, args: dict, db, source: str):
             return str(e)
         bible.record(out)
         return out
+    if name in WALL_NAMES:
+        return wall_tool(name, args, db, source)
     from routers import recipes as rx
     from routers import shopping as sh
 
@@ -481,3 +499,88 @@ async def run(name: str, args: dict, db, source: str):
         return await build_briefing(db)
 
     return f"Unknown tool: {name}"
+
+
+def _mins(seconds: int) -> str:
+    m, s = divmod(int(seconds), 60)
+    if m and s:
+        return f"{m} min {s} s"
+    return f"{m} minute{'s' if m != 1 else ''}" if m else f"{s} seconds"
+
+
+def wall_tool(name: str, args: dict, db, source: str) -> str:
+    from routers import display
+    from routers.chat import credited_person
+    if name == "start_timer":
+        try:
+            minutes = float(args.get("minutes") or 0)
+        except (TypeError, ValueError):
+            return "How many minutes?"
+        label = (args.get("label") or "").strip().capitalize() or "Timer"
+        try:
+            t = display.start_timer(db, label, int(round(minutes * 60)), credited_person(db, source) or "Emerald")
+        except ValueError as e:
+            return str(e)
+        return f"Started a {_mins(t.seconds).replace('minutes', 'minute')} timer for {t.label}. It will chime on the kitchen wall."
+    if name in ("list_timers", "stop_timer"):
+        timers = display.active_timers(db)
+        if name == "list_timers":
+            if not timers:
+                return "No kitchen timers are running."
+            out = []
+            for t in timers:
+                d = display.timer_dict(t)
+                out.append(f"{t.label}: " + ("done, waiting for someone to stop it" if d["done"] else
+                                              f"{_mins(d['left'])} left" + (" (paused)" if d["paused"] else "")))
+            return "; ".join(out)
+        if not timers:
+            return "No kitchen timers are running."
+        word = (args.get("label") or "").strip().lower()
+        pick = [t for t in timers if word and word in t.label.lower()] if word else timers
+        if len(pick) != 1:
+            names = ", ".join(t.label for t in timers)
+            return f"Which timer? Running: {names}." if word or len(timers) > 1 else "No timer like that."
+        db.delete(pick[0])
+        db.commit()
+        return f"Stopped the {pick[0].label} timer."
+    if name == "add_countdown":
+        day = _day(args.get("date"))
+        if not day:
+            return "Which day? Give the date as YYYY-MM-DD."
+        try:
+            c = display.add_countdown(db, args.get("title") or "", day, None, credited_person(db, source) or "Emerald")
+        except ValueError as e:
+            return str(e)
+        return f"Added '{c.title}' to the wall: {(c.day - date.today()).days} days to go."
+    if name == "countdowns":
+        import countdowns as cd
+        what = (args.get("what") or "").strip().lower()
+        if not what:
+            items = cd.upcoming(db, holidays=display.config(db)["holidays"])
+            return "; ".join(cd.say(i) for i in items[:12]) or "Nothing in the next 60 days."
+        items = cd.upcoming(db, holidays=True, window=400)
+        words = [w for w in what.replace("'s", "").split() if len(w) > 2 and w not in ("birthday", "until", "the", "day")]
+        hits = [i for i in items if what in i["title"].lower()
+                or (words and all(w in (i["title"] + " " + i.get("member", "")).lower() for w in words))]
+        if not hits and "birthday" in what:
+            hits = [i for i in items if i["kind"] == "birthday" and any(w in i["title"].lower() for w in words)]
+        if not hits:
+            return f"I don't have '{args.get('what')}' as a countdown, birthday or holiday. Today is {date.today().isoformat()}."
+        return "; ".join(cd.say(i) for i in hits[:3])
+    if name == "weather_now":
+        import weather
+        w = weather.for_wall(db)
+        if not w["configured"]:
+            return "The weather isn't set up yet (Settings, Kitchen display)."
+        r = w["reading"]
+        if not r:
+            return "No weather reading yet; the internet may be down."
+        deg = "°F" if w["units"] == "f" else "°C"
+        cur, today = r["current"], r["today"]
+        out = f"{cur['temp']}{deg} and {cur['label'].lower()} now; today {today['label'].lower()}, high {today['high']}{deg}, low {today['low']}{deg}"
+        if today.get("rain_chance") is not None:
+            out += f", {today['rain_chance']}% chance of rain"
+        if w["stale"]:
+            out += f" (last reading at {r['fetched_at'][:16]} UTC; the internet may be down)"
+        return out + "."
+    return "Unknown tool"

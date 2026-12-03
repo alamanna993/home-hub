@@ -133,6 +133,7 @@ class FamilyMember(Base):
     icon = Column(String(50), nullable=True)            # emoji avatar
     color = Column(String(20), nullable=True)
     photo_url = Column(String(500), nullable=True)      # '/media/<name>.jpg'
+    birthday = Column(Date, nullable=True)              # for the wall's birthday countdowns
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -437,4 +438,29 @@ class SavedMeal(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     name = Column(String(200), nullable=False)
     items = Column(JSON, nullable=False)            # [{name, amount, kcal, protein, carbs, fat, fiber, sugar}]
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class KitchenTimer(Base):
+    """A timer started from the kitchen wall or by Emerald; every screen sees the same ones."""
+    __tablename__ = "kitchen_timers"
+
+    id = Column(Integer, primary_key=True)
+    label = Column(String(60), nullable=False)
+    seconds = Column(Integer, nullable=False)          # how long it was set for
+    ends_at = Column(DateTime, nullable=True)          # naive UTC; None while paused
+    paused_left = Column(Integer, nullable=True)       # seconds left when paused
+    created_by = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Countdown(Base):
+    """'14 days until the road trip' on the wall."""
+    __tablename__ = "countdowns"
+
+    id = Column(Integer, primary_key=True)
+    title = Column(String(120), nullable=False)
+    day = Column(Date, nullable=False)
+    icon = Column(String(16), nullable=True)
+    created_by = Column(String(100), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)

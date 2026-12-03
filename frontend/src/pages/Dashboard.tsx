@@ -14,7 +14,7 @@ import DailyVerse from '../components/DailyVerse'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
 import { useAuth } from '../hooks/useAuth'
 import { cn, daysLeftText } from '../lib/utils'
-import { getUse24, formatTime } from '../lib/time'
+import { getUse24, formatTime, localIso } from '../lib/time'
 import { getDiaryDay, todayYmd, type DaySummary } from '../lib/diary'
 
 function ymd(d: Date) {
@@ -47,7 +47,7 @@ export default function Dashboard() {
     Promise.all([
       getChores().catch(() => []),
       getMeals(ymd(today), ymd(today)).catch(() => []),
-      getEvents(start.toISOString(), end.toISOString()).catch(() => []),
+      getEvents(localIso(start), localIso(end)).catch(() => []),
       getItems().catch(() => { throw new Error("The server didn't answer") }),
       getShopping().catch(() => []),
     ]).then(([c, m, e, i, s]) => {

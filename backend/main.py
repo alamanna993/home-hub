@@ -2,7 +2,7 @@ from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base, settings as app_settings
 from routers import items, locations, categories, chat, calendar, meals, chores, family, recipes, media, shopping, diary
-from routers import msgraph_router, scripture
+from routers import msgraph_router, scripture, display
 from routers import auth as auth_router
 from routers import settings as settings_router
 from models import Category, Location, User, Setting
@@ -53,6 +53,8 @@ app.include_router(diary.router)  # private per person; guards itself (the bot's
 app.include_router(media.public_router)  # photos are read by <img> tags, which can't send a login
 app.include_router(media.router, dependencies=[Depends(get_current_user)])
 app.include_router(msgraph_router.router)
+app.include_router(display.router, dependencies=[Depends(get_current_user)])   # the kitchen wall: weather, timers
+app.include_router(display.countdown_router, dependencies=[Depends(get_current_user)])
 app.include_router(scripture.router)  # each route signs the person in (their own version)
 
 
@@ -177,6 +179,7 @@ def run_migrations():
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN DEFAULT FALSE"))
         # Family meals in each person's food diary
         conn.execute(text("ALTER TABLE recipes ADD COLUMN IF NOT EXISTS nutrition JSON"))
+        conn.execute(text("ALTER TABLE family_members ADD COLUMN IF NOT EXISTS birthday DATE"))
         conn.execute(text("ALTER TABLE meal_plans ADD COLUMN IF NOT EXISTS nutrition JSON"))
         conn.execute(text("ALTER TABLE diary_profiles ADD COLUMN IF NOT EXISTS family_meals BOOLEAN DEFAULT TRUE"))
         conn.execute(text("ALTER TABLE diary_profiles ADD COLUMN IF NOT EXISTS family_meals_since DATE"))

@@ -4,7 +4,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
   CalendarSync, Check, Copy, Database, Download, Eye, EyeOff, Plus, Send,
-  SlidersHorizontal, Users, Wrench,
+  SlidersHorizontal, Tv, Users, Wrench,
 } from 'lucide-react'
 import {
   Badge, Button, ConfirmDialog, Field, IconButton, Input, Page, PageHeader, Panel, Select, Tabs,
@@ -15,6 +15,7 @@ import ModelSelect from '../components/ModelSelect'
 import StoragePathInput from '../components/StoragePathInput'
 import { useAuth } from '../hooks/useAuth'
 import LoginsAdmin from '../components/LoginsAdmin'
+import KitchenDisplaySettings from '../components/KitchenDisplaySettings'
 import { DevicesPanel } from '../components/AccountPanels'
 import { useBrainStatus } from '../hooks/useBrainStatus'
 import { errorText, testBrain, type Brain } from '../lib/api'
@@ -87,6 +88,7 @@ function SettingField({ api, k, label, placeholder, hint, children }: {
 const SECTIONS = [
   { id: 'emerald', label: 'Emerald', icon: null },
   { id: 'general', label: 'General', icon: SlidersHorizontal },
+  { id: 'display', label: 'Kitchen display', icon: Tv },
   { id: 'calendars', label: 'Calendars', icon: CalendarSync },
   { id: 'bots', label: 'Chat bots', icon: Send },
   { id: 'storage', label: 'Storage and backups', icon: Database },
@@ -155,6 +157,7 @@ export default function Settings() {
               <code className="rounded bg-ink/[0.06] px-1 py-0.5 text-xs">docker compose restart telegram</code>
             </p>
           </>}
+          {section === 'display' && <KitchenDisplaySettings />}
           {section === 'storage' && <StorageSection />}
           {section === 'logins' && <><LoginsAdmin /><DevicesPanel /></>}
           {section === 'maintenance' && <MaintenanceSection />}

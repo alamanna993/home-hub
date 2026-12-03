@@ -186,6 +186,12 @@ async def tick(db: Session) -> None:
         db.rollback()
         logger.exception("Family meal sync failed")
     try:
+        import weather
+        await weather.tick(db)            # the kitchen wall's weather, every 30 minutes
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        logger.exception("Weather refresh failed")
+    try:
         await diary_reminders(db)
     except Exception:  # noqa: BLE001 — a reminder problem must never stop the morning briefing
         logger.exception("Diary reminders failed")

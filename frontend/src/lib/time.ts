@@ -23,3 +23,10 @@ export const QUARTER_HOURS: string[] = Array.from({ length: 96 }, (_, i) => {
   const m = (i % 4) * 15
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 })
+
+/** A moment as local wall-clock time with no zone ("2026-12-02T00:00:00"), the way the server stores events.
+ *  (toISOString() would turn local midnight into UTC and shift the day by the timezone.) */
+export function localIso(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}

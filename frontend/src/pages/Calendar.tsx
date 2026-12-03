@@ -4,7 +4,7 @@ import toast from 'react-hot-toast'
 import api, { getEvents, createEvent, deleteEvent, getChores, errorText, CalendarEvent, Chore } from '../lib/api'
 import { Badge, Button, Dialog, EmptyState, Field, IconButton, Input, Page, PageHeader } from '../components/ui'
 import { cn } from '../lib/utils'
-import { getUse24, setUse24, formatTime } from '../lib/time'
+import { getUse24, setUse24, formatTime, localIso } from '../lib/time'
 import TimeSelect from '../components/TimeSelect'
 
 // Event colors are the family's choice per event; ledger blue first
@@ -57,7 +57,7 @@ export default function Calendar() {
 
   const load = () => {
     const end = new Date(gridStart); end.setDate(end.getDate() + 42)
-    getEvents(gridStart.toISOString(), end.toISOString()).then(setEvents).catch(() => {})
+    getEvents(localIso(gridStart), localIso(end)).then(setEvents).catch(() => {})
     getChores().then(setChores).catch(() => {})
   }
   useEffect(() => { load() }, [gridStart])

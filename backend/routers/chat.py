@@ -338,6 +338,12 @@ BIBLE_RE = re.compile(
     r"|\b(where does it say|what does the bible|bible verses?|verses? (about|on) )", re.I)
 
 
+# Kitchen timers, countdowns and the weather belong to the tool agent ("pasta timer" is not pasta for the pantry)
+WALL_RE = re.compile(
+    r"\btimers?\b|\bcount ?downs?\b|\bdays? (?:until|till|til|to go)\b|\bhow (?:long|many days) (?:until|till|til|before)\b"
+    r"|\bweather\b|\bforecast\b|\btemperature outside\b|\b(?:is it|will it) (?:going to )?(?:rain|snow)\b", re.I)
+
+
 def is_bible_request(text: str) -> bool:
     from bible import REF_IN_TEXT
     return bool(BIBLE_RE.search(text or "") or REF_IN_TEXT.search(text or ""))
@@ -1154,6 +1160,9 @@ async def _chat(req: ChatRequest, db: Session) -> dict:
 
     # Food, water, weight and fasting talk belongs to the tool agent (the person's private diary)
     if diary_chat.current_uid() and DIARY_RE.search(req.message):
+        return await conversational_reply(req, db, {"action": "unknown"})
+
+    if WALL_RE.search(req.message):
         return await conversational_reply(req, db, {"action": "unknown"})
 
     # Scripture: the tool agent has the offline Bible

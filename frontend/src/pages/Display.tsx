@@ -1,19 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Check, ShoppingCart, UtensilsCrossed, X } from 'lucide-react'
+import { CalendarDays, Heart, ShoppingCart, Timer, X } from 'lucide-react'
 import {
-  completeChore, errorText, getChores, getEvents, getFamily, getMeals, getRecipe, getShopping, mediaUrl, uncompleteChore,
-  type CalendarEvent, type Chore, type FamilyMember, type Meal, type Recipe,
+  completeChore, errorText, getChores, getDailyVerse, getDisplayConfig, getEvents, getFamily, getMeals, getRecipe, getShopping,
+  getUpcoming, getWeather, uncompleteChore,
+  type CalendarEvent, type Chore, type DailyVerse, type DisplayConfig, type FamilyMember, type Meal, type Recipe,
+  type ShoppingLine, type Upcoming, type Weather,
 } from '../lib/api'
 import { EmeraldChatProvider, useEmeraldChat } from '../hooks/useEmeraldChat'
 import EmeraldPanel from '../components/EmeraldPanel'
 import { EmeraldMark } from '../components/EmeraldMark'
-import PersonAvatar from '../components/PersonAvatar'
 import { cn } from '../lib/utils'
-import { formatTime, getUse24 } from '../lib/time'
+import { getUse24, localIso } from '../lib/time'
+import {
+  ChoresCard, ComingUpCard, DayView, FamilyView, PersonSheet, ShoppingCard, TodayCard, VerseCard, WeatherNow, byPerson, choresToday, ymd,
+} from '../components/display/cards'
+import { TimerBanner, TimerChips, TimerSheet, unlockSound, useTimers } from '../components/display/timers'
+import Screensaver from '../components/display/Screensaver'
+import '../components/display/wall.css'
 
-const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const NIGHT_FROM = 22   // dim from 10pm
 const NIGHT_TO = 6      // until 6am
 
@@ -61,7 +67,33 @@ function useAwake() {
   return method
 }
 
-/** Full-screen family display for a tablet on the kitchen counter. */
+/** Landscape screens get the 1920x1080 wall scaled to fit (no scrolling); phones held upright get stacked cards. */
+function useStage() {
+  const read = () => {
+    const w = window.innerWidth, h = window.innerHeight
+    if (w < 900 || w < h * 1.15) return null
+    const s = Math.min(w / 1920, h / 1080)
+    return { s, x: (w - 1920 * s) / 2, y: (h - 1080 * s) / 2 }
+  }
+  const [stage, setStage] = useState(read)
+  useEffect(() => {
+    const on = () => setStage(read())
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+  return stage
+}
+
+// The verse is kept on this device as well, so the wall still has it when the server is briefly unreachable
+const verseKey = () => { try { return `hh_verse:${localStorage.getItem('hh_user') || ''}` } catch { return 'hh_verse:' } }
+function savedVerse(): DailyVerse | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(verseKey()) || 'null')
+    return v?.day === new Date().toDateString() ? v.verse : null
+  } catch { return null }
+}
+
+/** Full-screen family display for a tablet or a screen in the kitchen. */
 export default function Display() {
   return (
     <EmeraldChatProvider>
@@ -71,62 +103,80 @@ export default function Display() {
   )
 }
 
+type Sheet = null | { kind: 'timer' } | { kind: 'person'; name: string } | { kind: 'day' } | { kind: 'family' }
+
 function DisplayScreen() {
   const { openPanel } = useEmeraldChat()
   const awake = useAwake()
+  const stage = useStage()
+  const timers = useTimers()
   const [now, setNow] = useState(() => new Date())
   const [chores, setChores] = useState<Chore[]>([])
   const [meals, setMeals] = useState<Meal[]>([])
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [family, setFamily] = useState<FamilyMember[]>([])
-  const [shopping, setShopping] = useState(0)
+  const [shopping, setShopping] = useState<ShoppingLine[]>([])
   const [dinnerRecipe, setDinnerRecipe] = useState<Recipe | null>(null)
+  const [weather, setWeather] = useState<Weather | null>(null)
+  const [upcoming, setUpcoming] = useState<Upcoming[]>([])
+  const [config, setConfig] = useState<DisplayConfig | null>(null)
+  const [verse, setVerse] = useState<DailyVerse | null>(savedVerse)
+  const [sheet, setSheet] = useState<Sheet>(null)
+  const [saver, setSaver] = useState(false)
   const [wakeUntil, setWakeUntil] = useState(0)
+  const lastTouch = useRef(Date.now())
 
   const load = useCallback(() => {
     const day = new Date()
     const start = new Date(day); start.setHours(0, 0, 0, 0)
     const end = new Date(start); end.setDate(end.getDate() + 1)
-    Promise.all([
-      getChores().catch(() => null), getMeals(ymd(day), ymd(day)).catch(() => null),
-      getEvents(start.toISOString(), end.toISOString()).catch(() => null), getFamily().catch(() => null),
-      getShopping().catch(() => null),
-    ]).then(([c, m, e, f, s]) => {
-      if (c) setChores(c)
-      if (m) {
-        setMeals(m)
-        const dinner = m.find(x => x.meal_type === 'dinner' && x.recipe_id)
-        if (dinner?.recipe_id) getRecipe(dinner.recipe_id).then(setDinnerRecipe).catch(() => {})
-        else setDinnerRecipe(null)
-      }
-      if (e) setEvents(e)
-      if (f) setFamily(f)
-      if (s) setShopping(s.filter(l => !l.checked).length)
-    })
+    getChores().then(setChores).catch(() => {})
+    getEvents(localIso(start), localIso(end)).then(setEvents).catch(() => {})
+    getFamily().then(setFamily).catch(() => {})
+    getShopping().then(setShopping).catch(() => {})
+    getMeals(ymd(day), ymd(day)).then(m => {
+      setMeals(m)
+      const dinner = m.find(x => x.meal_type === 'dinner' && x.recipe_id)
+      if (dinner?.recipe_id) getRecipe(dinner.recipe_id).then(setDinnerRecipe).catch(() => {})
+      else setDinnerRecipe(null)
+    }).catch(() => {})
+  }, [])
+  const loadSlow = useCallback(() => {
+    getWeather().then(setWeather).catch(() => {})
+    getUpcoming().then(setUpcoming).catch(() => {})
+    getDisplayConfig().then(setConfig).catch(() => {})
+    getDailyVerse().then(v => {
+      setVerse(v)
+      try { if (v.available) localStorage.setItem(verseKey(), JSON.stringify({ day: new Date().toDateString(), verse: v })) } catch { /* fine */ }
+    }).catch(() => {})
   }, [])
 
   useEffect(() => {
-    load()
-    const refresh = setInterval(load, 60000)
-    const clock = setInterval(() => setNow(new Date()), 15000)
-    return () => { clearInterval(refresh); clearInterval(clock) }
-  }, [load])
+    load(); loadSlow()
+    const fast = setInterval(load, 60_000)
+    const slow = setInterval(loadSlow, 5 * 60_000)
+    const clock = setInterval(() => setNow(new Date()), 15_000)
+    return () => { clearInterval(fast); clearInterval(slow); clearInterval(clock) }
+  }, [load, loadSlow])
 
   const hour = now.getHours()
   const night = (hour >= NIGHT_FROM || hour < NIGHT_TO) && now.getTime() > wakeUntil
+  const ringing = timers.ringing.length > 0
 
-  const todays = useMemo(() => {
-    const weekday = (now.getDay() + 6) % 7
-    return chores.filter(c =>
-      c.frequency === 'daily' ||
-      (c.frequency === 'weekly' && (c.day_of_week == null || c.day_of_week === weekday)) ||
-      (c.frequency === 'monthly' && now.getDate() === 1) ||
-      (c.frequency === 'once' && !c.done_this_period))
-  }, [chores, now])
-  const person = (name?: string) => family.find(f => f.name === name)
+  // The screensaver: after the chosen idle minutes, never at night (dimming wins), never over a sheet or a ringing timer
+  const idleMinutes = config?.idle_minutes ?? 5
+  useEffect(() => {
+    if (!idleMinutes) return
+    const id = setInterval(() => {
+      if (!sheet && !ringing && !document.hidden && Date.now() - lastTouch.current > idleMinutes * 60_000) setSaver(true)
+    }, 10_000)
+    return () => clearInterval(id)
+  }, [idleMinutes, sheet, ringing])
+  useEffect(() => { if (ringing || night) setSaver(false) }, [ringing, night])
+
+  const todays = useMemo(() => choresToday(chores, now), [chores, now])
+  const people = useMemo(() => byPerson(todays, family), [todays, family])
   const dinner = meals.find(m => m.meal_type === 'dinner')
-  const agenda = [...events].sort((a, b) => (a.all_day === b.all_day ? a.start.localeCompare(b.start) : a.all_day ? -1 : 1))
-  const photo = mediaUrl(dinnerRecipe?.image_url)
 
   async function tick(c: Chore) {
     setChores(cur => cur.map(x => (x.id === c.id ? { ...x, done_this_period: !c.done_this_period } : x)))
@@ -136,124 +186,80 @@ function DisplayScreen() {
     } catch (e) { toast.error(errorText(e)); load() }
   }
 
-  const time = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', hour12: !getUse24() })
+  const time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: !getUse24() })
+  const person = sheet?.kind === 'person' ? people.find(p => p.name === sheet.name) : undefined
+  const close = () => setSheet(null)
+
+  const body = (
+    <>
+      <header className="wall-head">
+        <div className="wall-brand">HomeHub<small>Kitchen</small></div>
+        <button type="button" className="wall-pillbtn" onClick={() => { unlockSound(); setSheet({ kind: 'timer' }) }}>
+          <Timer className="h-[1.3em] w-[1.3em]" aria-hidden /> Timer
+        </button>
+        <TimerChips t={timers} onOpen={() => setSheet({ kind: 'timer' })} />
+        <WeatherNow w={weather} />
+        <div className="wall-clock">
+          <b>{time.replace(/\s?[AP]M$/i, '')}</b>
+          <span>{now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+        </div>
+        <Link to="/" aria-label="Leave the kitchen display" className="wall-iconbtn self-start opacity-70"><X aria-hidden className="h-[1em] w-[1em]" /></Link>
+      </header>
+
+      <div className="wall-grid">
+        <div className="wall-col" style={{ gridTemplateRows: 'minmax(0, 1.3fr) minmax(0, 1fr)' }}>
+          <TodayCard events={events} now={now} dinner={dinner} dinnerRecipe={dinnerRecipe} rows={stage ? 4 : 6} />
+          <VerseCard verse={verse} />
+        </div>
+        <ChoresCard people={people} upcoming={upcoming} onOpen={name => setSheet({ kind: 'person', name })} />
+        <div className="wall-col" style={{ gridTemplateRows: 'minmax(0, 1.25fr) minmax(0, 1fr)' }}>
+          <ComingUpCard upcoming={upcoming} onOpen={() => setSheet({ kind: 'day' })} />
+          <ShoppingCard lines={shopping} />
+        </div>
+      </div>
+
+      <nav className="wall-doors" aria-label="More on the wall">
+        <button type="button" className="wall-door" onClick={() => setSheet({ kind: 'day' })}>
+          <CalendarDays aria-hidden /><span><b>The Day</b><small>week · countdowns</small></span>
+        </button>
+        <button type="button" className="wall-door" onClick={() => setSheet({ kind: 'family' })}>
+          <Heart aria-hidden /><span><b>Family</b><small>everyone's chores</small></span>
+        </button>
+        <button type="button" className="wall-door emerald" onClick={() => openPanel()}>
+          <EmeraldMark size={0} className="!h-[1.9em] !w-[1.9em]" /><span><b>Ask Emerald</b><small>talk or type</small></span>
+        </button>
+        <Link to="/shopping" className="wall-door">
+          <ShoppingCart aria-hidden /><span><b>Shopping</b><small>the family list</small></span>
+        </Link>
+      </nav>
+
+      {awake === 'none' && !stage && (
+        <p className="text-center text-sm text-muted">To keep this screen on, set the tablet to stay awake while charging (or Auto-Lock to Never).</p>
+      )}
+
+      {sheet?.kind === 'timer' && <TimerSheet t={timers} onClose={close} />}
+      {sheet?.kind === 'person' && person && <PersonSheet person={person} onTick={tick} onClose={close} />}
+      {sheet?.kind === 'day' && <DayView upcoming={upcoming} onClose={close} onChanged={() => getUpcoming().then(setUpcoming).catch(() => {})} />}
+      {sheet?.kind === 'family' && <FamilyView people={people} onClose={close} onOpen={name => setSheet({ kind: 'person', name })} />}
+      {saver && (
+        <Screensaver now={now} weather={weather} events={events} dinner={dinner} dinnerRecipe={dinnerRecipe} upcoming={upcoming}
+          people={people} verse={verse} onWake={() => { lastTouch.current = Date.now(); setSaver(false) }} />
+      )}
+      <TimerBanner t={timers} />
+    </>
+  )
 
   return (
     <div
-      className={cn('h-app overflow-y-auto bg-canvas text-ink transition-[filter] duration-700 lg:overflow-hidden', night && 'brightness-[0.4]')}
-      onPointerDown={() => night && setWakeUntil(Date.now() + 2 * 60 * 1000)}
+      className={cn('wall h-app bg-canvas transition-[filter] duration-700', stage ? 'relative overflow-hidden' : 'overflow-y-auto', night && 'brightness-[0.4]')}
+      onPointerDownCapture={() => { lastTouch.current = Date.now(); unlockSound(); if (night) setWakeUntil(Date.now() + 2 * 60 * 1000) }}
+      onKeyDownCapture={() => { lastTouch.current = Date.now() }}
     >
-      <div className="flex min-h-full flex-col gap-5 p-5 pt-[max(1.25rem,env(safe-area-inset-top))] lg:h-full lg:p-8">
-        <header className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-6xl font-semibold leading-none tnum sm:text-7xl lg:text-8xl">{time}</p>
-            <p className="mt-2 text-xl font-medium text-honey sm:text-2xl">
-              {now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => openPanel()}
-              className="flex h-14 items-center gap-2.5 rounded-full bg-emerald px-6 text-lg font-medium text-emerald-on active:scale-95"
-            >
-              <EmeraldMark size={24} /> Ask Emerald
-            </button>
-            <Link to="/" aria-label="Leave the kitchen display" className="flex h-14 w-14 items-center justify-center rounded-full border border-line bg-surface text-muted">
-              <X size={24} aria-hidden />
-            </Link>
-          </div>
-        </header>
-
-        <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-12">
-          <section aria-labelledby="d-events" className="flex min-h-0 flex-col rounded-panel border border-line bg-surface p-5 lg:col-span-4">
-            <h2 id="d-events" className="mb-3 text-lg font-semibold text-muted">On today</h2>
-            {agenda.length === 0 ? (
-              <p className="my-auto text-center text-2xl text-muted">A free day</p>
-            ) : (
-              <ul className="min-h-0 flex-1 space-y-3 overflow-y-auto">
-                {agenda.map(e => (
-                  <li key={e.id} className="flex items-center gap-3">
-                    <span className="h-12 w-1.5 shrink-0 rounded-full" style={{ background: e.color || 'rgb(var(--action))' }} aria-hidden />
-                    <div className="min-w-0">
-                      <p className="truncate text-2xl font-medium">{e.title}</p>
-                      <p className="text-lg text-muted tnum">{e.all_day ? 'All day' : formatTime(e.start.slice(11, 16), getUse24())}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section aria-labelledby="d-chores" className="flex min-h-0 flex-col rounded-panel border border-line bg-surface p-5 lg:col-span-4">
-            <h2 id="d-chores" className="mb-3 text-lg font-semibold text-muted">
-              Chores · {todays.filter(c => c.done_this_period).length} of {todays.length}
-            </h2>
-            {todays.length === 0 ? (
-              <p className="my-auto text-center text-2xl text-muted">Nothing to do today</p>
-            ) : (
-              <ul className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto">
-                {todays.map(c => {
-                  const p = person(c.assigned_to)
-                  return (
-                    <li key={c.id}>
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={c.done_this_period}
-                        onClick={() => tick(c)}
-                        className={cn(
-                          'flex min-h-[72px] w-full items-center gap-4 rounded-panel border px-4 text-left transition-colors',
-                          c.done_this_period ? 'border-action/40 bg-action/10' : 'border-line bg-canvas active:bg-ink/[0.06]',
-                        )}
-                      >
-                        {c.assigned_to
-                          ? <PersonAvatar name={c.assigned_to} icon={p?.icon} photo={p?.photo_url} size={44} />
-                          : <span className="flex h-11 w-11 items-center justify-center rounded-full bg-ink/[0.07] text-xl" aria-hidden>{c.icon || '🧹'}</span>}
-                        <span className="min-w-0 flex-1">
-                          <span className={cn("block line-clamp-2 text-2xl font-medium leading-tight", c.done_this_period && "text-muted line-through")}>{c.title}</span>
-                          <span className="block text-base text-muted">{c.assigned_to || 'Anyone'}</span>
-                        </span>
-                        <span className={cn(
-                          'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2',
-                          c.done_this_period ? 'border-action bg-action text-action-on' : 'border-muted/60',
-                        )}>
-                          {c.done_this_period && <Check size={22} strokeWidth={3} aria-hidden />}
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </section>
-
-          <div className="flex min-h-0 flex-col gap-5 lg:col-span-4">
-            <Link
-              to={dinner?.recipe_id ? `/recipes/${dinner.recipe_id}` : '/meals'}
-              className="relative flex min-h-[260px] flex-1 overflow-hidden rounded-panel border border-line bg-surface"
-            >
-              {photo && <img src={photo} alt="" className="absolute inset-0 h-full w-full object-cover" />}
-              <div className={cn('relative mt-auto w-full p-5', photo ? 'bg-gradient-to-t from-black/75 to-transparent pt-16 text-white' : 'my-auto text-center')}>
-                {!photo && <UtensilsCrossed size={40} aria-hidden className="mx-auto mb-3 text-honey" />}
-                <p className="text-base font-medium uppercase tracking-wide opacity-80">Dinner tonight</p>
-                <p className="text-3xl font-semibold leading-tight">{dinner ? dinner.title : 'Not planned yet'}</p>
-              </div>
-            </Link>
-            <Link to="/shopping" className="flex h-20 shrink-0 items-center gap-4 rounded-panel border border-line bg-surface px-5">
-              <ShoppingCart size={30} aria-hidden className="text-action" />
-              <span className="flex-1 text-2xl font-medium">Shopping list</span>
-              <span className="text-3xl font-semibold tnum">{shopping}</span>
-            </Link>
-          </div>
-        </div>
-
-        {awake === 'none' && (
-          <p className="text-center text-sm text-muted">
-            To keep this screen on, set the tablet to stay awake while charging (or Auto-Lock to Never).
-          </p>
-        )}
-      </div>
+      {stage ? (
+        <div className="wall-stage" style={{ transform: `translate(${stage.x}px, ${stage.y}px) scale(${stage.s})` }}>{body}</div>
+      ) : (
+        <div className="wall-stacked">{body}</div>
+      )}
     </div>
   )
 }

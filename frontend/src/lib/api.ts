@@ -287,14 +287,14 @@ export const deleteChore = (id: number) =>
   api.delete(`/chores/${id}`).then(r => r.data)
 
 // ---- Family ----
-export interface FamilyMember { id: number; name: string; icon?: string; color?: string; photo_url?: string | null }
+export interface FamilyMember { id: number; name: string; icon?: string; color?: string; photo_url?: string | null; birthday?: string | null }
 
 export const getFamily = () => api.get<FamilyMember[]>('/family/').then(r => r.data)
 
-export const createFamilyMember = (data: { name: string; icon?: string; color?: string; photo_url?: string | null }) =>
+export const createFamilyMember = (data: { name: string; icon?: string; color?: string; photo_url?: string | null; birthday?: string | null }) =>
   api.post<FamilyMember>('/family/', data).then(r => r.data)
 
-export const updateFamilyMember = (id: number, data: { name?: string; icon?: string; color?: string; photo_url?: string | null }) =>
+export const updateFamilyMember = (id: number, data: { name?: string; icon?: string; color?: string; photo_url?: string | null; birthday?: string | null }) =>
   api.patch<FamilyMember>(`/family/${id}`, data).then(r => r.data)
 
 export const deleteFamilyMember = (id: number) =>
@@ -493,3 +493,46 @@ export const errorText = (e: unknown, fallback = 'Something went wrong') => {
 }
 
 export default api
+
+// ---- The kitchen wall: its settings, weather, kitchen timers and countdowns
+export interface DisplayConfig {
+  idle_minutes: number; holidays: boolean; weather_place: string; weather_set: boolean; weather_units: 'f' | 'c'
+}
+export interface WeatherPart { label: string; icon: 'clear' | 'partly' | 'cloudy' | 'fog' | 'rain' | 'snow' | 'storm' }
+export interface Weather {
+  configured: boolean; place: string; units: 'f' | 'c'; stale: boolean
+  reading: null | {
+    fetched_at: string
+    current: WeatherPart & { temp: number | null; is_day: boolean }
+    today: WeatherPart & { high: number | null; low: number | null; rain_chance: number | null }
+  }
+}
+export interface Place { label: string; lat: number; lon: number }
+export interface KitchenTimer { id: number; label: string; seconds: number; left: number; paused: boolean; done: boolean; created_by?: string }
+export interface TimerList { timers: KitchenTimer[]; server_time: string }
+export interface Countdown { id: number; title: string; day: string; icon?: string | null; days_left: number }
+export interface Upcoming {
+  kind: 'countdown' | 'birthday' | 'holiday'; id?: number; title: string; icon: string; day: string; days_left: number
+  member?: string; member_id?: number
+}
+
+export const getDisplayConfig = () => api.get<DisplayConfig>('/display/config').then(r => r.data)
+export const saveDisplayConfig = (data: Partial<DisplayConfig> & { weather_lat?: number; weather_lon?: number }) =>
+  api.put<DisplayConfig>('/display/config', data).then(r => r.data)
+export const findPlaces = (q: string) => api.get<Place[]>('/display/places', { params: { q } }).then(r => r.data)
+export const getWeather = () => api.get<Weather>('/display/weather').then(r => r.data)
+export const getTimers = () => api.get<TimerList>('/display/timers').then(r => r.data)
+export const startTimer = (label: string, seconds: number) =>
+  api.post<TimerList>('/display/timers', { label, seconds }).then(r => r.data)
+export const pauseTimer = (id: number) => api.post<TimerList>(`/display/timers/${id}/pause`).then(r => r.data)
+export const resumeTimer = (id: number) => api.post<TimerList>(`/display/timers/${id}/resume`).then(r => r.data)
+export const addTimerTime = (id: number, seconds = 60) =>
+  api.post<TimerList>(`/display/timers/${id}/add`, { seconds }).then(r => r.data)
+export const stopTimer = (id: number) => api.delete<TimerList>(`/display/timers/${id}`).then(r => r.data)
+export const getCountdowns = () => api.get<Countdown[]>('/countdowns/').then(r => r.data)
+export const getUpcoming = () => api.get<Upcoming[]>('/countdowns/upcoming').then(r => r.data)
+export const createCountdown = (data: { title: string; day: string; icon?: string }) =>
+  api.post<Countdown>('/countdowns/', data).then(r => r.data)
+export const updateCountdown = (id: number, data: { title?: string; day?: string; icon?: string }) =>
+  api.patch<Countdown>(`/countdowns/${id}`, data).then(r => r.data)
+export const deleteCountdown = (id: number) => api.delete(`/countdowns/${id}`).then(r => r.data)

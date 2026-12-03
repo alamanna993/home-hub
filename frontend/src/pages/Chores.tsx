@@ -38,7 +38,7 @@ export default function Chores() {
 
   // Family member dialog: null = closed, 'new' = adding
   const [memberDialog, setMemberDialog] = useState<FamilyMember | 'new' | null>(null)
-  const [memberForm, setMemberForm] = useState<{ name: string; icon: string; photo_url: string | null }>({ name: '', icon: '🙂', photo_url: null })
+  const [memberForm, setMemberForm] = useState<{ name: string; icon: string; photo_url: string | null; birthday: string }>({ name: '', icon: '🙂', photo_url: null, birthday: '' })
   const [removingMember, setRemovingMember] = useState<FamilyMember | null>(null)
 
   const load = () => {
@@ -112,7 +112,7 @@ export default function Chores() {
   async function saveMember() {
     if (!memberForm.name.trim()) { toast.error('Enter a name'); return }
     try {
-      const body = { name: memberForm.name.trim(), icon: memberForm.icon, photo_url: memberForm.photo_url ?? '' }
+      const body = { name: memberForm.name.trim(), icon: memberForm.icon, photo_url: memberForm.photo_url ?? '', birthday: memberForm.birthday || null }
       if (memberDialog === 'new') await createFamilyMember(body)
       else if (memberDialog) await updateFamilyMember(memberDialog.id, body)
       toast.success(memberDialog === 'new' ? `Added ${memberForm.name.trim()}` : 'Saved')
@@ -135,7 +135,7 @@ export default function Chores() {
     <Page>
       <PageHeader title="Chores" description={chores.length ? `${doneCount} of ${chores.length} done this period` : 'Who does what, checked off as it gets done.'}
         actions={<>
-          <Button icon={UserPlus} onClick={() => { setMemberForm({ name: '', icon: '🙂', photo_url: null }); setMemberDialog('new') }}>Add person</Button>
+          <Button icon={UserPlus} onClick={() => { setMemberForm({ name: '', icon: '🙂', photo_url: null, birthday: '' }); setMemberDialog('new') }}>Add person</Button>
           <Button variant="primary" icon={Plus} onClick={() => openNew()}>Add chore</Button>
         </>} />
 
@@ -149,7 +149,7 @@ export default function Chores() {
                 </button>
               }
               items={[
-                { label: 'Edit', icon: Pencil, onSelect: () => { setMemberForm({ name: m.name, icon: m.icon || '🙂', photo_url: m.photo_url ?? null }); setMemberDialog(m) } },
+                { label: 'Edit', icon: Pencil, onSelect: () => { setMemberForm({ name: m.name, icon: m.icon || '🙂', photo_url: m.photo_url ?? null, birthday: m.birthday || '' }); setMemberDialog(m) } },
                 { label: `Add a chore for ${m.name}`, icon: Plus, onSelect: () => openNew(m.name) },
                 { separator: true },
                 { label: 'Remove from family', icon: X, danger: true, onSelect: () => setRemovingMember(m) },
@@ -163,7 +163,7 @@ export default function Chores() {
           <EmptyState icon={ClipboardList} title="No chores yet"
             description="Add the people in the house, then give everyone their chores. Emerald can add chores from chat too."
             action={<>
-              <Button icon={UserPlus} onClick={() => { setMemberForm({ name: '', icon: '🙂', photo_url: null }); setMemberDialog('new') }}>Add person</Button>
+              <Button icon={UserPlus} onClick={() => { setMemberForm({ name: '', icon: '🙂', photo_url: null, birthday: '' }); setMemberDialog('new') }}>Add person</Button>
               <Button variant="primary" icon={Plus} onClick={() => openNew()}>Add chore</Button>
             </>} />
         </Panel>
@@ -348,6 +348,10 @@ export default function Chores() {
               <Input autoFocus value={memberForm.name} onChange={e => setMemberForm(f => ({ ...f, name: e.target.value }))} />
             </Field>
           </div>
+          <Field label="Birthday (optional)" hint="Shows a countdown on the kitchen display in the two months before.">
+            <Input type="date" value={memberForm.birthday} max={new Date().toISOString().slice(0, 10)}
+              onChange={e => setMemberForm(f => ({ ...f, birthday: e.target.value }))} />
+          </Field>
           <PhotoPicker shape="round" label="Photo (optional)" value={memberForm.photo_url}
             onChange={url => setMemberForm(f => ({ ...f, photo_url: url }))} />
           <button type="submit" hidden />
