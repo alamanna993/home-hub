@@ -489,8 +489,9 @@ export const checkShopping = (id: number, checked: boolean) =>
 export const deleteShopping = (id: number) => api.delete(`/shopping/${id}`).then(r => r.data)
 export const shoppingFromRecipe = (recipeId: number) =>
   api.post<{ added: string[]; already_on_list: number }>(`/shopping/from-recipe/${recipeId}`).then(r => r.data)
-export const doneShopping = (inventory_ids: number[]) =>
-  api.post<{ ok: boolean; cleared: number; restocked: string[]; created: string[] }>('/shopping/done', { inventory_ids }).then(r => r.data)
+/** Clear the cart. Each of `items` goes into the inventory: restocks what's there, or a new item (in location_id if given). */
+export const doneShopping = (items: { id: number; quantity?: number; location_id?: number | null }[]) =>
+  api.post<{ ok: boolean; cleared: number; restocked: string[]; created: string[] }>('/shopping/done', { items }).then(r => r.data)
 
 /** The server's error message, for toasts */
 export const errorText = (e: unknown, fallback = 'Something went wrong') => {

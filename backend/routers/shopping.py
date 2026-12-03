@@ -33,9 +33,26 @@ class CheckIn(BaseModel):
     checked: bool = True
 
 
+class PutAway(BaseModel):
+    id: int                               # the shopping line
+    quantity: Optional[float] = None      # how many were bought (default: the number in its amount, else 1)
+    location_id: Optional[int] = None     # where a new item goes (existing items stay where they are)
+
+
 class DoneIn(BaseModel):
     # Checked lines to put into the inventory; other checked lines are just cleared
     inventory_ids: list[int] = []
+    items: list[PutAway] = []             # the same, with a count and a place for each
+
+
+def bought_count(amount: str | None) -> float:
+    """'3', '3 cans', '2.5 lb' -> that number; anything else (or nothing) -> 1."""
+    import re
+    m = re.match(r"\s*(\d+(?:[.,]\d+)?)", amount or "")
+    if not m:
+        return 1
+    n = float(m.group(1).replace(",", "."))
+    return n if 0 < n <= 1000 else 1
 
 
 def row_to_dict(s: ShoppingItem) -> dict:
@@ -173,22 +190,30 @@ def done_shopping(data: DoneIn, source: str = "dashboard", db: Session = Depends
     item that's already there gets one more; anything new is created unfiled, so it
     shows up under 'No location' ready to be put away."""
     from models import AuditLog
+    from models import Location
     checked = db.query(ShoppingItem).filter(ShoppingItem.checked_at.isnot(None)).all()
+    wanted = {p.id: p for p in data.items}
+    for i in data.inventory_ids:
+        wanted.setdefault(i, PutAway(id=i))
     restocked, created = [], []
     for row in checked:
-        if row.id in data.inventory_ids:
+        pick = wanted.get(row.id)
+        if pick:
+            qty = pick.quantity if pick.quantity and 0 < pick.quantity <= 1000 else bought_count(row.amount)
             item = db.query(Item).filter(Item.id == row.item_id).first() if row.item_id else None
             if item is None:
                 item = db.query(Item).filter(func.lower(Item.name) == row.name.lower()).first()
             if item is not None:
-                item.quantity = (item.quantity or 0) + 1
+                item.quantity = (item.quantity or 0) + qty
                 item.updated_at = datetime.utcnow()
-                db.add(AuditLog(action="updated", item_name=item.name, changed_by=source, details="bought: qty +1"))
+                db.add(AuditLog(action="updated", item_name=item.name, changed_by=source, details=f"bought: qty +{qty:g}"))
                 restocked.append(item.name)
             else:
-                new = Item(name=row.name, quantity=1)
+                where = db.get(Location, pick.location_id) if pick.location_id else None
+                new = Item(name=row.name, quantity=qty, location_id=where.id if where else None)
                 db.add(new)
-                db.add(AuditLog(action="created", item_name=row.name, changed_by=source, details="bought (no location yet)"))
+                db.add(AuditLog(action="created", item_name=row.name, changed_by=source,
+                                details=f"bought ({where.name if where else 'no location yet'})"))
                 created.append(row.name)
         db.delete(row)
     db.commit()

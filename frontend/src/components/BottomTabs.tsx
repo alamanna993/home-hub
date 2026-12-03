@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom'
-import { Apple, Home, CookingPot, CalendarDays, Menu as MoreIcon, UserRound, type LucideIcon } from 'lucide-react'
+import { Apple, House, Sun, CalendarDays, Menu as MoreIcon, UserRound, type LucideIcon } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { tabFor, type TabId } from './nav'
 import { EmeraldMark } from './EmeraldMark'
@@ -8,17 +8,18 @@ import { useAuth } from '../hooks/useAuth'
 
 interface Tab { id: TabId; to: string; label: string; icon: LucideIcon }
 
-const KITCHEN_TAB: Tab = { id: 'kitchen', to: '/shopping', label: 'Kitchen', icon: CookingPot }
+/** The household: shopping, everything you own (not just food), recipes */
+const KITCHEN_TAB: Tab = { id: 'kitchen', to: '/shopping', label: 'Home', icon: House }
 const PLAN_TAB: Tab = { id: 'plan', to: '/calendar', label: 'Plan', icon: CalendarDays }
 const DIARY_TAB: Tab = { id: 'diary', to: '/diary', label: 'Diary', icon: Apple }
 const MORE_TAB: Tab = { id: 'more', to: '/more', label: 'More', icon: MoreIcon }
 
-/** Phone navigation: Me · Kitchen · Emerald · Plan · Diary · More (a shared screen: Today · Kitchen · Emerald · Plan · More).
+/** Phone navigation: Me · Home · Emerald · Plan · Diary · More (a shared screen: Today · Home · Emerald · Plan · More).
  *  Hidden from tablet width up. */
 export default function BottomTabs() {
   const { kind } = useAuth()
   const LEFT: Tab[] = [
-    kind === 'service' ? { id: 'today', to: '/', label: 'Today', icon: Home } : { id: 'today', to: '/', label: 'Me', icon: UserRound },
+    kind === 'service' ? { id: 'today', to: '/', label: 'Today', icon: Sun } : { id: 'today', to: '/', label: 'Me', icon: UserRound },
     KITCHEN_TAB,
   ]
   const RIGHT: Tab[] = kind === 'service' ? [PLAN_TAB, MORE_TAB] : [PLAN_TAB, DIARY_TAB, MORE_TAB]

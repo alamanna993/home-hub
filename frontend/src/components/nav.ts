@@ -1,12 +1,12 @@
 import {
-  AlertTriangle, Apple, BookOpen, CalendarDays, ClipboardList, Home, MapPin, Package, ShoppingCart, Tag, Tv, UserRound, Users, UtensilsCrossed,
+  AlertTriangle, Apple, BookOpen, CalendarDays, ClipboardList, MapPin, Package, ShoppingCart, Sun, Tag, Tv, UserRound, Users, UtensilsCrossed,
   type LucideIcon,
 } from 'lucide-react'
 
 export interface NavItem { to: string; label: string; icon: LucideIcon }
 export interface NavGroup { id: string; label?: string; items: NavItem[] }
 
-/** Kitchen and Plan are the two groups with a switcher at the top of each page on phones */
+/** Home (the household) and Plan are the two groups with a switcher at the top of each page on phones */
 export const KITCHEN: NavItem[] = [
   { to: '/shopping', label: 'Shopping', icon: ShoppingCart },
   { to: '/inventory', label: 'Inventory', icon: Package },
@@ -33,13 +33,13 @@ export const FAMILY_ITEM: NavItem = { to: '/family', label: 'Family today', icon
 /** The sidebar. A person starts at Me (their own space); a shared screen starts at the family page and has no diary. */
 export function navGroups(kind: 'person' | 'service'): NavGroup[] {
   return kind === 'service' ? [
-    { id: 'today', items: [{ to: '/', label: 'Today', icon: Home }] },
-    { id: 'kitchen', label: 'Kitchen', items: KITCHEN },
+    { id: 'today', items: [{ to: '/', label: 'Today', icon: Sun }] },
+    { id: 'kitchen', label: 'Home', items: KITCHEN },
     { id: 'plan', label: 'Plan', items: PLAN },
     { id: 'household', label: 'Household', items: HOUSEHOLD },
   ] : [
     { id: 'today', items: [{ to: '/', label: 'Me', icon: UserRound }, FAMILY_ITEM] },
-    { id: 'kitchen', label: 'Kitchen', items: KITCHEN },
+    { id: 'kitchen', label: 'Home', items: KITCHEN },
     { id: 'plan', label: 'Plan', items: PLAN },
     { id: 'diary', label: 'Personal', items: DIARY },
     { id: 'household', label: 'Household', items: HOUSEHOLD },
