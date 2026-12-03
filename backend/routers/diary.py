@@ -23,6 +23,8 @@ from models import (CustomWorkout, DiaryProfile, FastingSession, FoodEntry, Save
 def diary_user(user: User = Depends(get_current_user)) -> User:
     if getattr(user, "via_key", False):
         raise HTTPException(status_code=403, detail="The food diary is private to each person")
+    if (user.account_kind or "person") == "service":
+        raise HTTPException(status_code=403, detail="This is a shared account; it has no food diary")
     return user
 
 

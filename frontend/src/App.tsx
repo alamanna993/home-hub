@@ -18,6 +18,7 @@ import Login from './pages/Login'
 const Setup = lazy(() => import('./pages/Setup'))
 const Account = lazy(() => import('./pages/Account'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Me = lazy(() => import('./pages/Me'))
 const Inventory = lazy(() => import('./pages/Inventory'))
 const Locations = lazy(() => import('./pages/Locations'))
 const Categories = lazy(() => import('./pages/Categories'))
@@ -59,7 +60,8 @@ function AppLayout() {
           <main className="min-w-0 flex-1 overflow-y-auto">
             <Suspense fallback={null}>
             <Routes>
-              <Route path="/" element={<Dashboard />} />
+              <Route path="/" element={<Home />} />
+              <Route path="/family" element={<Dashboard />} />
               <Route path="/shopping" element={<Shopping />} />
               <Route path="/inventory" element={<Inventory />} />
               <Route path="/locations" element={<Locations />} />
@@ -127,4 +129,10 @@ export default function App() {
       </AuthProvider>
     </MotionConfig>
   )
+}
+
+/** A person's home is their own space; a shared screen's home is the family page. */
+function Home() {
+  const { kind } = useAuth()
+  return kind === 'service' ? <Dashboard /> : <Me />
 }

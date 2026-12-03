@@ -39,7 +39,7 @@ def current_uid() -> int | None:
 
 def resolve_uid(db, user, via_key: bool, chat_id: int | None) -> int | None:
     if not via_key:
-        return user.id
+        return None if (user.account_kind or "person") == "service" else user.id   # a shared screen has no diary
     if chat_id and chat_id > 0:
         p = db.query(DiaryProfile).filter(DiaryProfile.telegram_chat_id == str(chat_id)).first()
         return p.user_id if p else None

@@ -341,7 +341,8 @@ BIBLE_RE = re.compile(
 # Kitchen timers, countdowns and the weather belong to the tool agent ("pasta timer" is not pasta for the pantry)
 WALL_RE = re.compile(
     r"\btimers?\b|\bcount ?downs?\b|\bdays? (?:until|till|til|to go)\b|\bhow (?:long|many days) (?:until|till|til|before)\b"
-    r"|\bweather\b|\bforecast\b|\btemperature outside\b|\b(?:is it|will it) (?:going to )?(?:rain|snow)\b", re.I)
+    r"|\bweather\b|\bforecast\b|\btemperature outside\b|\b(?:is it|will it) (?:going to )?(?:rain|snow)\b"
+    r"|\bmy (?:own )?(?:calendar|schedule)\b|\bam i (?:free|busy)\b", re.I)
 
 
 def is_bible_request(text: str) -> bool:

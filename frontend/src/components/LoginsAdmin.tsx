@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
-import { Cloud, KeyRound, Link2, MoreHorizontal, Plus, ShieldCheck, ShieldOff, Trash2, UserCog } from 'lucide-react'
+import { Cloud, KeyRound, Link2, MonitorSmartphone, MoreHorizontal, Plus, ShieldCheck, ShieldOff, Trash2, UserCog, UserRound } from 'lucide-react'
 import { Badge, Button, ConfirmDialog, Dialog, Field, IconButton, Input, Menu, Panel, Select } from './ui'
 import { useAuth } from '../hooks/useAuth'
 import {
-  createUser, deleteUser, dismissPendingEmail, errorText, getMySecurity, getPendingEmails, getUsers, linkPendingEmail,
-  resetUserPassword, resetUserTwoFactor, setTwoFactorRequired, updateUser, type AppUser, type PendingEmail,
+  createUser, deleteUser, dismissPendingEmail, errorText, getFamily, getMySecurity, getPendingEmails, getUsers, linkPendingEmail,
+  resetUserPassword, resetUserTwoFactor, setTwoFactorRequired, updateUser, type AppUser, type FamilyMember, type PendingEmail,
 } from '../lib/api'
 import { timeAgo } from '../lib/utils'
 
@@ -29,7 +29,11 @@ export default function LoginsAdmin() {
 }
 
 function UsersPanel({ users, onChange }: { users: AppUser[]; onChange: () => void }) {
-  const { username: me } = useAuth()
+  const { username: me, refreshMe } = useAuth()
+  const [family, setFamily] = useState<FamilyMember[]>([])
+  const [personFor, setPersonFor] = useState<AppUser | null>(null)
+  useEffect(() => { getFamily().then(setFamily).catch(() => {}) }, [])
+  const personOf = (u: AppUser) => family.find(m => m.id === u.family_member_id)
   const [form, setForm] = useState({ username: '', password: '', role: 'member', email: '' })
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState<AppUser | null>(null)
@@ -64,11 +68,16 @@ function UsersPanel({ users, onChange }: { users: AppUser[]; onChange: () => voi
                 <Badge tone={u.role === 'admin' ? 'action' : 'neutral'}>{u.role === 'admin' ? 'Admin' : 'Member'}</Badge>
                 {u.two_factor ? <Badge tone="neutral" icon={ShieldCheck}>2FA</Badge> : <Badge tone="warn" icon={ShieldOff}>No 2FA yet</Badge>}
                 {u.must_change_password && <Badge tone="warn">Temporary password</Badge>}
+                {u.account_kind === 'service' && <Badge tone="neutral" icon={MonitorSmartphone}>Shared screen</Badge>}
               </p>
-              <p className="truncate text-xs text-muted">{u.email ? <><Cloud size={11} className="mr-1 inline" aria-hidden />{u.email}</> : 'No Cloudflare email linked'}</p>
+              <p className="truncate text-xs text-muted">
+                {u.account_kind !== 'service' && <>{personOf(u) ? `${personOf(u)!.icon ? personOf(u)!.icon + ' ' : ''}${personOf(u)!.name}` : 'No person linked'} · </>}
+                {u.email ? <><Cloud size={11} className="mr-1 inline" aria-hidden />{u.email}</> : 'No Cloudflare email linked'}
+              </p>
             </div>
             <Menu label={`More for ${u.username}`} trigger={<IconButton icon={MoreHorizontal} label={`More for ${u.username}`} size="sm" />}
               items={[
+                { label: 'Person and account type…', icon: UserRound, onSelect: () => setPersonFor(u) },
                 { label: 'Reset password…', icon: KeyRound, onSelect: () => setResetting(u) },
                 { label: u.email ? 'Change Cloudflare email…' : 'Link Cloudflare email…', icon: Link2, onSelect: () => setEmailFor(u) },
                 { label: 'Reset two-step sign-in…', icon: ShieldOff, disabled: !u.two_factor, onSelect: () => setTwoFa(u) },
@@ -96,6 +105,8 @@ function UsersPanel({ users, onChange }: { users: AppUser[]; onChange: () => voi
 
       <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} onDone={onChange} />
       <EmailDialog user={emailFor} onClose={() => setEmailFor(null)} onDone={onChange} />
+      <PersonDialog user={personFor} users={users} family={family} onClose={() => setPersonFor(null)}
+        onDone={() => { onChange(); if (personFor?.username === me) refreshMe() }} />
       <ConfirmDialog open={!!twoFa} onClose={() => setTwoFa(null)} title={`Reset two-step sign-in for ${twoFa?.username}?`}
         description="For a lost or replaced phone. Their authenticator key and recovery codes stop working, their devices are signed out, and they set it up again the next time they sign in on the home network."
         confirmLabel="Reset two-step sign-in"
@@ -140,6 +151,54 @@ function ResetPasswordDialog({ user, onClose, onDone }: { user: AppUser | null; 
           <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--action))]" checked={mustChange} onChange={e => setMustChange(e.target.checked)} />
           They choose their own password when they next sign in
         </label>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Which chore-chart person a login is, and whether it's a person or a shared screen (no diary, family view). */
+function PersonDialog({ user, users, family, onClose, onDone }: {
+  user: AppUser | null; users: AppUser[]; family: FamilyMember[]; onClose: () => void; onDone: () => void
+}) {
+  const [member, setMember] = useState('')
+  const [kind, setKind] = useState<'person' | 'service'>('person')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    setMember(user?.family_member_id ? String(user.family_member_id) : '')
+    setKind(user?.account_kind === 'service' ? 'service' : 'person')
+  }, [user])
+  const takenBy = (id: number) => users.find(u => u.family_member_id === id && u.id !== user?.id)
+
+  async function save() {
+    setBusy(true)
+    try {
+      await updateUser(user!.id, { account_kind: kind, family_member_id: kind === 'service' || !member ? null : Number(member) })
+      toast.success('Saved'); onDone(); onClose()
+    } catch (e) { toast.error(errorText(e)) } finally { setBusy(false) }
+  }
+  return (
+    <Dialog open={!!user} onClose={onClose} title={`${user?.username}: person and account type`}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={save}>Save</Button></>}>
+      <div className="space-y-4">
+        <Field label="Account type" hint={kind === 'service'
+          ? 'A shared screen, like the kitchen tablet: opens on the family page, with no food diary, workouts or personal calendars.'
+          : 'A person: their own Me page, food diary, workouts and calendars.'}>
+          <Select value={kind} onChange={e => setKind(e.target.value as 'person' | 'service')}>
+            <option value="person">Person</option>
+            <option value="service">Shared screen (no personal data)</option>
+          </Select>
+        </Field>
+        {kind === 'person' && (
+          <Field label="Person on the chore chart" hint="Their chores and the family events they're in show on their Me page.">
+            <Select value={member} onChange={e => setMember(e.target.value)}>
+              <option value="">Nobody yet</option>
+              {family.map(m => {
+                const t = takenBy(m.id)
+                return <option key={m.id} value={m.id} disabled={!!t}>{m.icon ? `${m.icon} ` : ''}{m.name}{t ? ` (${t.username})` : ''}</option>
+              })}
+            </Select>
+          </Field>
+        )}
       </div>
     </Dialog>
   )

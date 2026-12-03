@@ -209,8 +209,12 @@ export const createCategory = (data: { name: string; icon?: string; color?: stri
 // ---- Calendar ----
 export interface CalendarEvent {
   id: number; title: string; description?: string
-  start: string; end?: string; all_day: boolean; color?: string
+  start: string; end?: string | null; all_day: boolean; color?: string | null
   read_only?: boolean
+  /** chore-chart names in it; empty = everyone */
+  people?: string[]
+  /** from someone's own calendar */
+  owner?: string; calendar?: string
 }
 
 export const getEvents = (start?: string, end?: string) =>
@@ -304,6 +308,7 @@ export const deleteFamilyMember = (id: number) =>
 export interface AppUser {
   id: number; username: string; role: 'admin' | 'member'
   email: string | null; two_factor: boolean; must_change_password: boolean
+  account_kind?: 'person' | 'service'; family_member_id?: number | null
 }
 
 export const getUsers = () => api.get<AppUser[]>('/auth/users').then(r => r.data)
@@ -313,7 +318,9 @@ export const createUser = (data: { username: string; password: string; role: str
 
 export const deleteUser = (id: number) =>
   api.delete(`/auth/users/${id}`).then(r => r.data)
-export const updateUser = (id: number, data: { role?: string; email?: string }) =>
+export const updateUser = (id: number, data: {
+  role?: string; email?: string; account_kind?: 'person' | 'service'; family_member_id?: number | null
+}) =>
   api.patch<AppUser>(`/auth/users/${id}`, data).then(r => r.data)
 export const resetUserPassword = (id: number, password: string, must_change: boolean) =>
   api.post(`/auth/users/${id}/password`, { password, must_change }).then(r => r.data)
@@ -536,3 +543,37 @@ export const createCountdown = (data: { title: string; day: string; icon?: strin
 export const updateCountdown = (id: number, data: { title?: string; day?: string; icon?: string }) =>
   api.patch<Countdown>(`/countdowns/${id}`, data).then(r => r.data)
 export const deleteCountdown = (id: number) => api.delete(`/countdowns/${id}`).then(r => r.data)
+
+// ---- Me: each person's own space
+export interface MyEvent extends CalendarEvent { source: 'mine' | 'family' }
+export interface MyDiaryToday {
+  eaten: number; burned: number; net: number; left: number | null; goal: number | null
+  water_ml: number; water_goal_ml: number; units: 'us' | 'metric'; workouts: number
+  weight: { kg: number; day: string } | null
+  fast: { id: number; started_at: string; plan?: string; hours: number; target_hours?: number } | null
+  fast_plan: string
+}
+export interface MeToday {
+  account_kind: 'person' | 'service'; username: string
+  member: { id: number; name: string; icon?: string | null; color?: string | null; photo_url?: string | null } | null
+  family_view?: boolean; needs_setup?: boolean
+  diary?: MyDiaryToday | null
+  events?: MyEvent[]; calendars?: number; chores?: Chore[]
+}
+export interface PersonToPick { id: number; name: string; icon?: string | null; photo_url?: string | null; free: boolean }
+export interface MyCalendar {
+  id: number; name: string; color: string | null; share_with_family: boolean; link_ends: string | null
+  last_ok_at: string | null; last_error: string | null; events_ahead?: number; error?: string | null
+}
+export const getMeToday = () => api.get<MeToday>('/me/today').then(r => r.data)
+export const getPeopleToPick = () => api.get<PersonToPick[]>('/me/people').then(r => r.data)
+export const linkMe = (member_id: number) => api.post('/me/link', { member_id }).then(r => r.data)
+export const getMyCalendars = () => api.get<MyCalendar[]>('/me/calendars').then(r => r.data)
+export const addMyCalendar = (data: { name: string; url: string; color?: string; share_with_family?: boolean }) =>
+  api.post<MyCalendar>('/me/calendars', data).then(r => r.data)
+export const editMyCalendar = (id: number, data: { name?: string; url?: string; color?: string; share_with_family?: boolean }) =>
+  api.patch<MyCalendar>(`/me/calendars/${id}`, data).then(r => r.data)
+export const testMyCalendar = (id: number) => api.post<MyCalendar>(`/me/calendars/${id}/test`).then(r => r.data)
+export const removeMyCalendar = (id: number) => api.delete(`/me/calendars/${id}`).then(r => r.data)
+export const getMyEvents = (start: string, end: string) =>
+  api.get<CalendarEvent[]>('/me/events', { params: { start, end } }).then(r => r.data)

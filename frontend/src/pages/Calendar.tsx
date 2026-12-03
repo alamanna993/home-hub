@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import api, { getEvents, createEvent, deleteEvent, getChores, errorText, CalendarEvent, Chore } from '../lib/api'
+import api, { getEvents, createEvent, deleteEvent, getChores, getFamily, getMyEvents, errorText, CalendarEvent, Chore, FamilyMember } from '../lib/api'
+import { useAuth } from '../hooks/useAuth'
 import { Badge, Button, Dialog, EmptyState, Field, IconButton, Input, Page, PageHeader } from '../components/ui'
 import { cn } from '../lib/utils'
 import { getUse24, setUse24, formatTime, localIso } from '../lib/time'
@@ -27,6 +28,15 @@ export default function Calendar() {
   const [saving, setSaving] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [use24, setUse24State] = useState(getUse24())
+  const { kind, member } = useAuth()
+  const [family, setFamily] = useState<FamilyMember[]>([])
+  const [who, setWho] = useState<string[]>([])
+  const [myEvents, setMyEvents] = useState<CalendarEvent[]>([])
+  // Your own calendars over the family's (kept per device; only you ever see them)
+  const [mine, setMine] = useState(() => { try { return localStorage.getItem('hh_cal_mine') !== '0' } catch { return true } })
+  function toggleMine() {
+    setMine(m => { try { localStorage.setItem('hh_cal_mine', m ? '0' : '1') } catch { /* fine */ } return !m })
+  }
 
   function toggle24() {
     setUse24(!use24)
@@ -59,8 +69,10 @@ export default function Calendar() {
     const end = new Date(gridStart); end.setDate(end.getDate() + 42)
     getEvents(localIso(gridStart), localIso(end)).then(setEvents).catch(() => {})
     getChores().then(setChores).catch(() => {})
+    if (kind === 'person') getMyEvents(localIso(gridStart), localIso(end)).then(setMyEvents).catch(() => setMyEvents([]))
   }
-  useEffect(() => { load() }, [gridStart])
+  useEffect(() => { load() }, [gridStart, kind])
+  useEffect(() => { getFamily().then(setFamily).catch(() => {}) }, [])
 
   // Which chores land on a given day, and whether their check-off applies to it
   function choresFor(d: Date): { chore: Chore; done: boolean }[] {
@@ -87,12 +99,17 @@ export default function Calendar() {
 
   const byDay = useMemo(() => {
     const map: Record<string, CalendarEvent[]> = {}
-    for (const e of events) (map[e.start.slice(0, 10)] ||= []).push(e)
+    // a calendar you share is already among the family's events: don't show it twice
+    const key = (e: CalendarEvent & { calendar_id?: number }) => `${e.calendar_id}|${e.start}|${e.title}`
+    const shown = new Set(events.map(e => key(e)))
+    const all = mine && kind === 'person' ? [...events, ...myEvents.filter(e => !shown.has(key(e)))] : events
+    for (const e of all) (map[e.start.slice(0, 10)] ||= []).push(e)
+    for (const k in map) map[k].sort((a, b) => (a.all_day === b.all_day ? a.start.localeCompare(b.start) : a.all_day ? -1 : 1))
     return map
-  }, [events])
+  }, [events, myEvents, mine, kind])
 
   function openDay(key: string) {
-    setTitle(''); setTime(''); setEndTime(''); setColor(DEFAULT_COLOR); setSelectedDay(key)
+    setTitle(''); setTime(''); setEndTime(''); setColor(DEFAULT_COLOR); setWho(member ? [member.name] : []); setSelectedDay(key)
   }
 
   async function addEvent() {
@@ -102,7 +119,7 @@ export default function Calendar() {
     const end = time && endTime ? `${selectedDay}T${endTime}:00` : undefined
     setSaving(true)
     try {
-      await createEvent({ title: title.trim(), start, end, all_day: !time, color })
+      await createEvent({ title: title.trim(), start, end, all_day: !time, color, people: who })
       toast.success('Event added')
       setSelectedDay(null); load()
     } catch (e) { toast.error(errorText(e, "Couldn't add the event")) } finally { setSaving(false) }
@@ -116,14 +133,19 @@ export default function Calendar() {
   const monthLabel = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
   const isThisMonth = cursor.getMonth() === new Date().getMonth() && cursor.getFullYear() === new Date().getFullYear()
   const timeRange = (e: CalendarEvent) => e.all_day ? 'All day'
-    : formatTime(e.start.slice(11, 16), use24) + (e.end ? ` to ${formatTime(e.end.slice(11, 16), use24)}` : '')
+    : formatTime(e.start.slice(11, 16), use24) + (e.end && e.end.slice(11, 16) !== e.start.slice(11, 16) ? ` to ${formatTime(e.end.slice(11, 16), use24)}` : '')
 
   const EventRow = ({ e }: { e: CalendarEvent }) => (
     <li className="flex items-center gap-2.5 py-2">
       <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: e.color || DEFAULT_COLOR }} aria-hidden />
-      <span className="min-w-0 flex-1 truncate text-sm text-ink">{e.title}</span>
-      {e.read_only && <Badge>Synced</Badge>}
-      <span className="text-ui text-muted tnum">{timeRange(e)}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-ink">{e.title}</span>
+        <span className="block truncate text-ui text-muted">
+          <span className="tnum">{timeRange(e)}</span>
+          {e.read_only ? ` · ${e.owner ? `${e.owner}'s calendar` : e.calendar ? e.calendar : 'Synced'}`
+            : (e.people?.length ?? 0) > 0 ? ` · ${e.people!.join(', ')}` : ''}
+        </span>
+      </span>
       {!e.read_only && <IconButton icon={Trash2} label={`Delete ${e.title}`} size="sm" onClick={() => remove(e)} />}
     </li>
   )
@@ -140,6 +162,11 @@ export default function Calendar() {
     <Page className="max-w-[1440px]">
       <PageHeader title="Calendar" description={monthLabel}
         actions={<>
+          {kind === 'person' && myEvents.length + (mine ? 0 : 1) > 0 && (
+            <Button size="md" onClick={toggleMine} aria-pressed={mine} title="Show your own calendars here (only you see them)">
+              {mine ? 'My calendars: on' : 'My calendars: off'}
+            </Button>
+          )}
           <Button size="md" onClick={toggle24} title="Switch between 12-hour and 24-hour times">{use24 ? '24-hour' : '12-hour'}</Button>
           <IconButton icon={RefreshCw} label="Refresh synced calendars" variant="secondary" onClick={resync}
             className={syncing ? '[&_svg]:animate-spin' : undefined} disabled={syncing} />
@@ -276,6 +303,24 @@ export default function Calendar() {
                   ))}
                 </div>
               </fieldset>
+              {family.length > 0 && (
+                <fieldset>
+                  <legend className="mb-1.5 text-ui font-medium text-ink">Who <span className="font-normal text-muted">(none picked = everyone)</span></legend>
+                  <div className="flex flex-wrap gap-2">
+                    {family.map(m => {
+                      const on = who.includes(m.name)
+                      return (
+                        <button key={m.id} type="button" aria-pressed={on}
+                          onClick={() => setWho(w => (on ? w.filter(x => x !== m.name) : [...w, m.name]))}
+                          className={cn('flex h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium',
+                            on ? 'border-transparent bg-action text-action-on' : 'border-line bg-surface text-ink')}>
+                          {m.icon && <span aria-hidden>{m.icon}</span>}{m.name}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </fieldset>
+              )}
               <button type="submit" hidden />
             </form>
           </div>

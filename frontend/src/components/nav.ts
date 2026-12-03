@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, Apple, BookOpen, CalendarDays, ClipboardList, Home, MapPin, Package, ShoppingCart, Tag, Tv, UtensilsCrossed,
+  AlertTriangle, Apple, BookOpen, CalendarDays, ClipboardList, Home, MapPin, Package, ShoppingCart, Tag, Tv, UserRound, Users, UtensilsCrossed,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -27,13 +27,25 @@ export const HOUSEHOLD: NavItem[] = [
   { to: '/alerts', label: 'Alerts', icon: AlertTriangle },
 ]
 
-export const NAV_GROUPS: NavGroup[] = [
-  { id: 'today', items: [{ to: '/', label: 'Today', icon: Home }] },
-  { id: 'kitchen', label: 'Kitchen', items: KITCHEN },
-  { id: 'plan', label: 'Plan', items: PLAN },
-  { id: 'diary', label: 'Personal', items: DIARY },
-  { id: 'household', label: 'Household', items: HOUSEHOLD },
-]
+/** The family's page: the home page of a shared (service) login, and one tap from Me for everyone else */
+export const FAMILY_ITEM: NavItem = { to: '/family', label: 'Family today', icon: Users }
+
+/** The sidebar. A person starts at Me (their own space); a shared screen starts at the family page and has no diary. */
+export function navGroups(kind: 'person' | 'service'): NavGroup[] {
+  return kind === 'service' ? [
+    { id: 'today', items: [{ to: '/', label: 'Today', icon: Home }] },
+    { id: 'kitchen', label: 'Kitchen', items: KITCHEN },
+    { id: 'plan', label: 'Plan', items: PLAN },
+    { id: 'household', label: 'Household', items: HOUSEHOLD },
+  ] : [
+    { id: 'today', items: [{ to: '/', label: 'Me', icon: UserRound }, FAMILY_ITEM] },
+    { id: 'kitchen', label: 'Kitchen', items: KITCHEN },
+    { id: 'plan', label: 'Plan', items: PLAN },
+    { id: 'diary', label: 'Personal', items: DIARY },
+    { id: 'household', label: 'Household', items: HOUSEHOLD },
+  ]
+}
+export const NAV_GROUPS: NavGroup[] = navGroups('person')
 
 export const DISPLAY_ITEM: NavItem = { to: '/display', label: 'Kitchen display', icon: Tv }
 
@@ -58,11 +70,11 @@ export function siblingsFor(pathname: string): NavItem[] | null {
   return null
 }
 
-const EXTRA: Record<string, string> = { '/chat': 'Emerald', '/settings': 'Settings', '/more': 'More' }
+const EXTRA: Record<string, string> = { '/chat': 'Emerald', '/settings': 'Settings', '/more': 'More', '/account': 'Your account' }
 
 /** Breadcrumb for the current path: the nav group (if any) and the page name */
-export function crumbsFor(pathname: string): { group?: string; label: string } {
-  if (pathname === '/') return { label: 'Today' }
+export function crumbsFor(pathname: string, kind: 'person' | 'service' = 'person'): { group?: string; label: string } {
+  if (pathname === '/') return { label: kind === 'service' ? 'Today' : 'Me' }
   const r = root(pathname)
   for (const g of NAV_GROUPS) {
     const hit = g.items.find(i => i.to === r)

@@ -43,6 +43,8 @@ Never quote scripture from memory: look it up with bible_lookup or bible_search 
 returned, and name the book, chapter, verse and version.
 Kitchen timers (start_timer, list_timers, stop_timer) chime on the kitchen wall. For "how many days until..." use
 countdowns (it knows the family's countdowns, birthdays and holidays); never count days yourself. weather_now has the weather.
+For "my calendar", "am I free", "what do I have on Thursday" use my_calendar: it has the person's own Google, iCloud and
+Outlook calendars, which list_events (the family calendar) doesn't.
 If nothing needs changing, just answer from the household snapshot below.
 
 Household snapshot:

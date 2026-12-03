@@ -4,13 +4,13 @@ import { cn } from '../lib/utils'
 import { useAuth } from '../hooks/useAuth'
 import { useBrainStatus, type BrainState } from '../hooks/useBrainStatus'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
-import { DISPLAY_ITEM, NAV_GROUPS } from './nav'
+import { DISPLAY_ITEM, navGroups } from './nav'
 import { EmeraldMark, HomeHubMark } from './EmeraldMark'
 
 /** Tablet and desktop navigation: an icon rail from tablet width, full width from xl.
  *  Phones use the bottom tab bar instead. */
 export default function Sidebar() {
-  const { isAdmin } = useAuth()
+  const { isAdmin, kind } = useAuth()
   // Classes that only apply in the tablet rail
   const railHide = 'md:max-xl:hidden'
 
@@ -25,7 +25,7 @@ export default function Sidebar() {
       </div>
 
       <nav className="flex-1 px-3 pb-3">
-        {NAV_GROUPS.map((group, gi) => (
+        {navGroups(kind).map((group, gi) => (
           <div key={group.id} className={gi > 0 ? 'mt-4' : 'mt-1'}>
             {group.label && (
               <>

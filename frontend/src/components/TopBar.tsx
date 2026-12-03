@@ -2,6 +2,7 @@ import { useLocation } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { Kbd, modKey } from './ui'
 import { crumbsFor } from './nav'
+import { useAuth } from '../hooks/useAuth'
 import { EmeraldMark } from './EmeraldMark'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
 import ThemeToggle from './ThemeToggle'
@@ -10,7 +11,8 @@ import UserMenu from './UserMenu'
 /** Desktop header: where you are, the Ask Emerald bar, theme, account. */
 export default function TopBar() {
   const { pathname } = useLocation()
-  const { group, label } = crumbsFor(pathname)
+  const { kind } = useAuth()
+  const { group, label } = crumbsFor(pathname, kind)
   const { openPanel } = useEmeraldChat()
 
   return (

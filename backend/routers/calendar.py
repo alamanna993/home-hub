@@ -14,12 +14,9 @@ router = APIRouter(prefix="/calendar", tags=["calendar"])
 feed_router = APIRouter(prefix="/calendar", tags=["calendar"])
 logger = logging.getLogger("homehub")
 
-# External ICS feeds (Google/Outlook) — fetched read-only, cached for 10 minutes
-_ics_cache: dict = {"at": 0.0, "urls": "", "raw": []}
-
-
 def invalidate_ics_cache():
-    _ics_cache.update({"at": 0.0, "urls": "", "raw": []})
+    import ical
+    ical.forget()
     _graph_sync.update({"at": 0.0})
 
 
@@ -86,65 +83,20 @@ async def sync_with_graph(db: Session, force: bool = False):
 
 
 async def get_external_events(db: Session, start: Optional[datetime], end: Optional[datetime]) -> list[dict]:
+    """The family's subscribed feeds (Settings > Calendars), read with ical.py (times in the right timezone)."""
+    import ical
     import msgraph
     row = db.query(Setting).filter(Setting.key == "ics_urls").first()
-    urls = [u.strip() for u in (row.value or "").replace("\n", ",").split(",") if u.strip()] if row else []
-    urls = ["https://" + u[len("webcal://"):] if u.startswith("webcal://") else u for u in urls]
+    urls = [ical.clean_url(u) for u in (row.value or "").replace("\n", ",").split(",") if u.strip()] if row else []
     if msgraph.is_connected(db):
         # Graph already syncs the Outlook calendar — skip its ICS feed to avoid duplicates
         urls = [u for u in urls if "outlook.office" not in u]
-    if not urls:
-        return []
-
-    now = time.time()
-    if _ics_cache["urls"] != ",".join(urls) or now - _ics_cache["at"] > 600:
-        raw = []
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-            for url in urls:
-                try:
-                    r = await client.get(url)
-                    r.raise_for_status()
-                    raw.append(r.content)
-                except Exception as e:
-                    logger.warning("Could not fetch ICS feed %s: %s", url[:60], e)
-        _ics_cache.update({"at": now, "urls": ",".join(urls), "raw": raw})
-
-    import icalendar
-    import recurring_ical_events
-
-    window_start = (start or datetime.now()).date() - timedelta(days=1)
-    window_end = (end or datetime.now() + timedelta(days=60)).date() + timedelta(days=1)
-
     events = []
-    ext_id = 0
-    for raw in _ics_cache["raw"]:
-        try:
-            cal = icalendar.Calendar.from_ical(raw)
-            for occurrence in recurring_ical_events.of(cal).between(window_start, window_end):
-                dtstart = occurrence.get("DTSTART")
-                if dtstart is None:
-                    continue
-                value = dtstart.dt
-                all_day = not isinstance(value, datetime)
-                if isinstance(value, datetime):
-                    if value.tzinfo is not None:
-                        value = value.replace(tzinfo=None)  # keep the event's own wall-clock time
-                else:
-                    value = datetime(value.year, value.month, value.day)
-                ext_id -= 1
-                events.append({
-                    "id": ext_id,
-                    "title": str(occurrence.get("SUMMARY", "Busy")),
-                    "description": None,
-                    "start": value.isoformat(),
-                    "end": None,
-                    "all_day": all_day,
-                    "color": "#8b5cf6",
-                    "created_by": "external",
-                    "read_only": True,
-                })
-        except Exception as e:
-            logger.warning("Could not parse ICS feed: %s", e)
+    for url in urls:
+        raw, _err = await ical.fetch(url)
+        if raw:
+            for ev in ical.parse(raw, start, end):
+                events.append({**ev, "description": None, "color": "#8b5cf6", "created_by": "external", "read_only": True})
     return events
 
 
@@ -155,6 +107,7 @@ class EventCreate(BaseModel):
     end: Optional[datetime] = None
     all_day: bool = False
     color: Optional[str] = None
+    people: Optional[list[str]] = None     # chore-chart names; empty = everyone
 
 
 class EventUpdate(BaseModel):
@@ -164,6 +117,7 @@ class EventUpdate(BaseModel):
     end: Optional[datetime] = None
     all_day: Optional[bool] = None
     color: Optional[str] = None
+    people: Optional[list[str]] = None
 
 
 def event_to_dict(e: CalendarEvent) -> dict:
@@ -177,6 +131,7 @@ def event_to_dict(e: CalendarEvent) -> dict:
         "color": e.color,
         "created_by": e.created_by,
         "synced": bool(e.ms_id),
+        "people": e.people or [],
     }
 
 
@@ -198,7 +153,10 @@ async def list_events(
         query = query.filter(CalendarEvent.start < end)
     events = [event_to_dict(e) for e in query.order_by(CalendarEvent.start).all()]
 
-    external = await get_external_events(db, start, end)
+    from routers.me import shared_events
+    external = await get_external_events(db, start, end) + await shared_events(db, start, end)
+    for n, ev in enumerate(external, 1):
+        ev["id"] = -n       # read-only events from feeds: negative ids, unique within this answer
     if external:
         s_naive = start.replace(tzinfo=None) if start else None
         e_naive = end.replace(tzinfo=None) if end else None

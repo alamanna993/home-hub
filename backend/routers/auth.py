@@ -87,9 +87,16 @@ def _require_2fa(db: Session) -> bool:
     return (row.value if row and row.value is not None else "true") != "false"
 
 
+def _member_out(db: Session, user: User) -> dict | None:
+    from models import FamilyMember
+    m = db.get(FamilyMember, user.family_member_id) if user.family_member_id else None
+    return {"id": m.id, "name": m.name, "icon": m.icon, "color": m.color, "photo_url": m.photo_url} if m else None
+
+
 def _user_out(user: User, db: Session) -> dict:
     return {"username": user.username, "role": user.role or "admin", "email": user.email,
-            "two_factor": mfa.enabled(user), "must_change_password": bool(user.must_change_password)}
+            "two_factor": mfa.enabled(user), "must_change_password": bool(user.must_change_password),
+            "account_kind": user.account_kind or "person", "member": _member_out(db, user)}
 
 
 def _signed_in(user: User, session: LoginSession) -> dict:
@@ -304,7 +311,8 @@ def _sign_out_everywhere(db: Session, user_id: int) -> None:
 @router.get("/users")
 def list_users(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     return [{"id": u.id, "username": u.username, "role": u.role or "admin", "email": u.email,
-             "two_factor": mfa.enabled(u), "must_change_password": bool(u.must_change_password)}
+             "two_factor": mfa.enabled(u), "must_change_password": bool(u.must_change_password),
+             "account_kind": u.account_kind or "person", "family_member_id": u.family_member_id}
             for u in db.query(User).order_by(User.username).all()]
 
 
@@ -329,6 +337,8 @@ def create_user(data: UserCreate, db: Session = Depends(get_db), _: User = Depen
 class UserPatch(BaseModel):
     role: Optional[str] = None
     email: Optional[str] = None       # "" unlinks
+    family_member_id: Optional[int] = None   # null unlinks (send it explicitly)
+    account_kind: Optional[str] = None       # person | service
 
 
 @router.patch("/users/{user_id}")
@@ -351,8 +361,30 @@ def update_user(user_id: int, data: UserPatch, db: Session = Depends(get_db), cu
         user.email = email
         if email:
             db.query(CfPendingEmail).filter(CfPendingEmail.email == email).delete()
+    sent = data.model_dump(exclude_unset=True)
+    if "family_member_id" in sent:
+        link_member(db, user, data.family_member_id)
+    if data.account_kind is not None:
+        if data.account_kind not in ("person", "service"):
+            raise HTTPException(status_code=400, detail="Account type is person or service")
+        user.account_kind = data.account_kind
     db.commit()
-    return {"id": user.id, "username": user.username, "role": user.role or "admin", "email": user.email}
+    return {"id": user.id, "username": user.username, "role": user.role or "admin", "email": user.email,
+            "account_kind": user.account_kind or "person", "family_member_id": user.family_member_id}
+
+
+def link_member(db: Session, user: User, member_id: Optional[int]) -> None:
+    """Tie a login to a person on the chore chart (one login per person)."""
+    from models import FamilyMember
+    if member_id is None:
+        user.family_member_id = None
+        return
+    if not db.get(FamilyMember, member_id):
+        raise HTTPException(status_code=404, detail="That person isn't on the chore chart")
+    other = db.query(User).filter(User.family_member_id == member_id, User.id != user.id).first()
+    if other:
+        raise HTTPException(status_code=400, detail=f"That person is already linked to the login '{other.username}'")
+    user.family_member_id = member_id
 
 
 class ResetPasswordIn(BaseModel):

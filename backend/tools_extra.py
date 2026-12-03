@@ -115,6 +115,9 @@ WALL_TOOLS = [   # the kitchen wall: timers, countdowns and the weather it shows
     _tool("countdowns", "How many days until something: the family's countdowns, birthdays and holidays. Give 'what' to "
           "ask about one thing ('Christmas', 'Leo's birthday'); leave it out for what's coming up in the next 60 days.",
           {"what": _S("the thing to count down to")}),
+    _tool("my_calendar", "The person's own calendar (their Google, iCloud and Outlook calendars, plus the family events "
+          "they're in) for a day or a few days. Private: only for the person you're talking with.",
+          {"date": _S("first day, YYYY-MM-DD (default today)"), "days": _I("how many days (default 1, max 14)")}),
     _tool("weather_now", "The weather at home right now and today's high and low (what the kitchen wall shows).", {}),
 ]
 WALL_NAMES = {t["function"]["name"] for t in WALL_TOOLS}
@@ -122,7 +125,7 @@ EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS + BIBLE_TOOLS + WALL_TOOLS
 EXTRA_NAMES = {t["function"]["name"] for t in EXTRA_TOOLS}
 READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary", "diary_summary",
              "diary_health_calc", "diary_food_lookup", "bible_lookup", "bible_search",
-             "list_timers", "countdowns", "weather_now"}
+             "list_timers", "countdowns", "weather_now", "my_calendar"}
 
 
 def _as_list(value) -> list[str]:
@@ -169,7 +172,7 @@ async def run(name: str, args: dict, db, source: str):
         bible.record(out)
         return out
     if name in WALL_NAMES:
-        return wall_tool(name, args, db, source)
+        return await wall_tool(name, args, db, source)
     from routers import recipes as rx
     from routers import shopping as sh
 
@@ -508,7 +511,37 @@ def _mins(seconds: int) -> str:
     return f"{m} minute{'s' if m != 1 else ''}" if m else f"{s} seconds"
 
 
-def wall_tool(name: str, args: dict, db, source: str) -> str:
+async def my_calendar(args: dict, db) -> str:
+    from diary_chat import current_uid
+    from routers.me import family_events_for, personal_events
+    uid = current_uid()
+    user = db.get(User, uid) if uid else None
+    if not user:
+        return ("I can only read someone's own calendar when I know who's asking: in HomeHub, or from their "
+                "Telegram chat once it's linked to them.")
+    first = _day(args.get("date")) or date.today()
+    try:
+        days = max(1, min(14, int(args.get("days") or 1)))
+    except (TypeError, ValueError):
+        days = 1
+    start = datetime(first.year, first.month, first.day)
+    end = start + timedelta(days=days)
+    m = db.get(FamilyMember, user.family_member_id) if user.family_member_id else None
+    evs = [(e, "family") for e in family_events_for(db, m.name if m else None, start, end)]
+    evs += [(e, e.get("calendar") or "own") for e in await personal_events(db, user.id, start, end)]
+    if not evs:
+        span = first.strftime("%A %B ") + str(first.day) + (f" and the {days - 1} days after" if days > 1 else "")
+        return f"Nothing on their calendar for {span}."
+    evs.sort(key=lambda x: (x[0]["start"][:10], not x[0]["all_day"], x[0]["start"]))
+    lines = []
+    for e, src in evs:
+        d = datetime.fromisoformat(e["start"])
+        when = d.strftime("%a %b ") + str(d.day) + (" all day" if e["all_day"] else d.strftime(" %I:%M %p").replace(" 0", " "))
+        lines.append(f"{when}: {e['title']} ({src})")
+    return "; ".join(lines)
+
+
+async def wall_tool(name: str, args: dict, db, source: str) -> str:
     from routers import display
     from routers.chat import credited_person
     if name == "start_timer":
@@ -567,6 +600,8 @@ def wall_tool(name: str, args: dict, db, source: str) -> str:
         if not hits:
             return f"I don't have '{args.get('what')}' as a countdown, birthday or holiday. Today is {date.today().isoformat()}."
         return "; ".join(cd.say(i) for i in hits[:3])
+    if name == "my_calendar":
+        return await my_calendar(args, db)
     if name == "weather_now":
         import weather
         w = weather.for_wall(db)

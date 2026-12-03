@@ -4,6 +4,11 @@ import { clearSession, resumeSession, storeSession, type SignedIn } from '../lib
 
 interface AuthState { username: string | null; token: string | null; role: string | null; mustChange: boolean }
 
+/** Who this login is on the chore chart */
+export interface LinkedPerson { id: number; name: string; icon?: string | null; color?: string | null; photo_url?: string | null }
+/** person: has a personal space (Me, diary). service: a shared screen with no personal data. */
+export type AccountKind = 'person' | 'service'
+
 /** What the password step asks for next */
 export type PasswordStep =
   | { kind: 'done'; data: SignedIn }
@@ -22,6 +27,12 @@ interface AuthContext extends AuthState {
   logout: () => void
   isAuthenticated: boolean
   isAdmin: boolean
+  /** person or service (kept on the device so the right tabs show at once) */
+  kind: AccountKind
+  /** Their person on the chore chart, once linked */
+  member: LinkedPerson | null
+  /** Ask the server again (after linking themselves, say) */
+  refreshMe: () => void
   /** False until the server has said whether this device is still signed in */
   ready: boolean
 }
@@ -38,6 +49,19 @@ const fromStorage = (): AuthState => ({
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<AuthState>(fromStorage)
   const [ready, setReady] = useState(false)
+  const [kind, setKind] = useState<AccountKind>(() => (localStorage.getItem('hh_kind') === 'service' ? 'service' : 'person'))
+  const [member, setMember] = useState<LinkedPerson | null>(null)
+  const [meTick, setMeTick] = useState(0)
+
+  // What kind of login this is and who they are on the chore chart
+  useEffect(() => {
+    if (!auth.token) { setMember(null); return }
+    axios.get('/api/auth/me', { headers: { Authorization: `Bearer ${auth.token}` } }).then(r => {
+      const k: AccountKind = r.data.account_kind === 'service' ? 'service' : 'person'
+      setKind(k); setMember(r.data.member ?? null)
+      try { localStorage.setItem('hh_kind', k) } catch { /* fine */ }
+    }).catch(() => {})
+  }, [auth.token, meTick])
 
   useEffect(() => {
     if (auth.token) axios.defaults.headers.common['Authorization'] = `Bearer ${auth.token}`
@@ -89,11 +113,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then(d => { if (d?.logout_url) window.location.href = d.logout_url })   // Cloudflare's own sign-out
       .catch(() => {})
     clearSession()
+    try { localStorage.removeItem('hh_kind') } catch { /* fine */ }
     setAuth({ token: null, username: null, role: null, mustChange: false })
   }
 
   return (
-    <Ctx.Provider value={{ ...auth, login, signedIn, changedPassword, logout, ready,
+    <Ctx.Provider value={{ ...auth, login, signedIn, changedPassword, logout, ready, kind, member,
+      refreshMe: () => setMeTick(n => n + 1),
       isAuthenticated: !!auth.token, isAdmin: (auth.role || 'admin') === 'admin' }}>
       {children}
     </Ctx.Provider>

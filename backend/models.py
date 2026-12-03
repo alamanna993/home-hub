@@ -85,6 +85,8 @@ class User(Base):
     totp_secret = Column(String(300), nullable=True)          # authenticator key, encrypted (see mfa.py)
     totp_enabled_at = Column(DateTime, nullable=True)         # 2FA is on once they've confirmed a code
     must_change_password = Column(Boolean, default=False)     # an admin set a temporary password
+    family_member_id = Column(Integer, ForeignKey("family_members.id", ondelete="SET NULL"), nullable=True, unique=True)
+    account_kind = Column(String(10), default="person")       # person | service (a shared screen: no diary)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -157,6 +159,7 @@ class CalendarEvent(Base):
     color = Column(String(20), nullable=True)           # hex color for the dashboard
     created_by = Column(String(100), default="dashboard")
     ms_id = Column(String(300), nullable=True)          # Outlook event id when two-way synced
+    people = Column(JSON, nullable=True)                # chore-chart names in it; empty = everyone
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -463,4 +466,20 @@ class Countdown(Base):
     day = Column(Date, nullable=False)
     icon = Column(String(16), nullable=True)
     created_by = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class UserCalendar(Base):
+    """A person's own calendar (Google, iCloud, Outlook) by its secret iCal link. Private unless shared."""
+    __tablename__ = "user_calendars"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(80), nullable=False)
+    url_sealed = Column(Text, nullable=False)          # encrypted: the link works like a password
+    url_tail = Column(String(12), nullable=True)       # last few characters, to tell links apart
+    color = Column(String(20), nullable=True)
+    share_with_family = Column(Boolean, default=False)
+    last_ok_at = Column(DateTime, nullable=True)
+    last_error = Column(String(300), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
