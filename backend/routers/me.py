@@ -295,6 +295,8 @@ async def my_today(db: Session = Depends(get_db), user: User = Depends(me_user))
     if kind == "service":
         out["family_view"] = True       # a shared screen: show the family page instead
         return out
+    from models import RewardRequest
+    out["rewards_waiting"] = db.query(RewardRequest).filter(RewardRequest.status == "waiting").count()
     today = date.today()
     start = datetime(today.year, today.month, today.day)
     end = start + timedelta(days=7)

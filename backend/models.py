@@ -136,6 +136,7 @@ class FamilyMember(Base):
     color = Column(String(20), nullable=True)
     photo_url = Column(String(500), nullable=True)      # '/media/<name>.jpg'
     birthday = Column(Date, nullable=True)              # for the wall's birthday countdowns
+    earns_coins = Column(Boolean, default=False)        # chores pay this person coins for the reward shop
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -217,6 +218,12 @@ class Chore(Base):
     day_of_week = Column(Integer, nullable=True)        # 0=Monday .. 6=Sunday, for weekly chores
     override_assigned_to = Column(String(100), nullable=True)  # temp assignee ("just this week")
     override_until = Column(Date, nullable=True)        # exclusive end — start of the next period
+    part = Column(String(20), default="anytime")        # morning | after_school | evening | anytime
+    steps = Column(JSON, nullable=True)                 # optional checklist: ["Pillow on top", ...]
+    steps_done = Column(JSON, nullable=True)            # {"since": period start ISO, "done": [step indexes]}
+    rotation = Column(JSON, nullable=True)              # take turns: names, one per period in order
+    coins = Column(Integer, default=0)                  # paid to whoever does it (if they earn coins)
+    habit = Column(Boolean, default=False)              # keeps a streak
     created_at = Column(DateTime, default=datetime.utcnow)
 
     completions = relationship("ChoreCompletion", back_populates="chore", cascade="all, delete-orphan")
@@ -229,8 +236,49 @@ class ChoreCompletion(Base):
     chore_id = Column(Integer, ForeignKey("chores.id"), nullable=False)
     completed_by = Column(String(100), nullable=True)
     completed_at = Column(DateTime, default=datetime.utcnow)
+    coins = Column(Integer, default=0)                  # paid for this check-off; undoing it takes them back
 
     chore = relationship("Chore", back_populates="completions")
+
+
+class Reward(Base):
+    """Something in the family reward shop, bought with chore coins."""
+    __tablename__ = "rewards"
+
+    id = Column(Integer, primary_key=True)
+    title = Column(String(120), nullable=False)
+    icon = Column(String(50), nullable=True)
+    cost = Column(Integer, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class RewardRequest(Base):
+    """A kid asked for a reward. The coins are held until a grown-up says yes (kept) or no (given back)."""
+    __tablename__ = "reward_requests"
+
+    id = Column(Integer, primary_key=True)
+    member_id = Column(Integer, ForeignKey("family_members.id", ondelete="CASCADE"), nullable=False)
+    reward_id = Column(Integer, ForeignKey("rewards.id", ondelete="SET NULL"), nullable=True)
+    title = Column(String(120), nullable=False)          # as it was when asked
+    icon = Column(String(50), nullable=True)
+    cost = Column(Integer, nullable=False)
+    status = Column(String(10), default="waiting")       # waiting | yes | no
+    decided_by = Column(String(100), nullable=True)
+    decided_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CoinEntry(Base):
+    """Coins that aren't from a chore: held for a reward request, or given/taken by a grown-up."""
+    __tablename__ = "coin_entries"
+
+    id = Column(Integer, primary_key=True)
+    member_id = Column(Integer, ForeignKey("family_members.id", ondelete="CASCADE"), nullable=False)
+    amount = Column(Integer, nullable=False)
+    reason = Column(String(200), nullable=True)
+    request_id = Column(Integer, ForeignKey("reward_requests.id", ondelete="CASCADE"), nullable=True)
+    created_by = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class ShoppingItem(Base):

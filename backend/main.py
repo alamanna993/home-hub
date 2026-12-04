@@ -2,7 +2,7 @@ from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base, settings as app_settings
 from routers import items, locations, categories, chat, calendar, meals, chores, family, recipes, media, shopping, diary
-from routers import msgraph_router, scripture, display, me
+from routers import msgraph_router, scripture, display, me, rewards
 from routers import auth as auth_router
 from routers import settings as settings_router
 from models import Category, Location, User, Setting
@@ -47,6 +47,7 @@ app.include_router(calendar.router, dependencies=[Depends(get_current_user)])
 app.include_router(meals.router, dependencies=[Depends(get_current_user)])
 app.include_router(chores.router, dependencies=[Depends(get_current_user)])
 app.include_router(family.router, dependencies=[Depends(get_current_user)])
+app.include_router(rewards.router, dependencies=[Depends(get_current_user)])   # the reward shop; grown-up steps guard themselves
 app.include_router(recipes.router, dependencies=[Depends(get_current_user)])
 app.include_router(shopping.router, dependencies=[Depends(get_current_user)])
 app.include_router(diary.router)  # private per person; guards itself (the bot's key is refused)
@@ -186,6 +187,14 @@ def run_migrations():
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS users_family_member_key ON users (family_member_id)"))
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS account_kind VARCHAR(10) DEFAULT 'person'"))
         conn.execute(text("ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS people JSON"))
+        conn.execute(text("ALTER TABLE family_members ADD COLUMN IF NOT EXISTS earns_coins BOOLEAN DEFAULT FALSE"))
+        conn.execute(text("ALTER TABLE chores ADD COLUMN IF NOT EXISTS part VARCHAR(20) DEFAULT 'anytime'"))
+        conn.execute(text("ALTER TABLE chores ADD COLUMN IF NOT EXISTS steps JSON"))
+        conn.execute(text("ALTER TABLE chores ADD COLUMN IF NOT EXISTS steps_done JSON"))
+        conn.execute(text("ALTER TABLE chores ADD COLUMN IF NOT EXISTS rotation JSON"))
+        conn.execute(text("ALTER TABLE chores ADD COLUMN IF NOT EXISTS coins INTEGER DEFAULT 0"))
+        conn.execute(text("ALTER TABLE chores ADD COLUMN IF NOT EXISTS habit BOOLEAN DEFAULT FALSE"))
+        conn.execute(text("ALTER TABLE chore_completions ADD COLUMN IF NOT EXISTS coins INTEGER DEFAULT 0"))
         conn.execute(text("ALTER TABLE meal_plans ADD COLUMN IF NOT EXISTS nutrition JSON"))
         conn.execute(text("ALTER TABLE diary_profiles ADD COLUMN IF NOT EXISTS family_meals BOOLEAN DEFAULT TRUE"))
         conn.execute(text("ALTER TABLE diary_profiles ADD COLUMN IF NOT EXISTS family_meals_since DATE"))

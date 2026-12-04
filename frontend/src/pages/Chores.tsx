@@ -10,15 +10,25 @@ import EmojiPicker from '../components/EmojiPicker'
 import PhotoPicker from '../components/PhotoPicker'
 import PersonAvatar from '../components/PersonAvatar'
 import {
-  Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, IconButton, Input, Menu, Page, PageHeader, Panel, Select, Tabs,
+  Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, IconButton, Input, Menu, Page, PageHeader, Panel, Select, Tabs, Textarea,
 } from '../components/ui'
+import RewardsPanel from '../components/RewardsPanel'
 import { cn } from '../lib/utils'
+import { PARTS, PART_LABEL, coinWord } from '../lib/chores'
+import type { ChorePart } from '../lib/api'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const FREQ_LABEL: Record<string, string> = { once: 'One-time', daily: 'Daily', weekly: 'Weekly', biweekly: 'Every 2 weeks', monthly: 'Monthly' }
 
-type ChoreForm = { title: string; icon: string; assigned_to: string; frequency: string; day_of_week: string }
-const EMPTY_FORM: ChoreForm = { title: '', icon: '🧹', assigned_to: '', frequency: 'weekly', day_of_week: '' }
+type WhoMode = 'one' | 'turns' | 'each'
+type ChoreForm = {
+  title: string; icon: string; assigned_to: string; frequency: string; day_of_week: string
+  part: ChorePart; steps: string; who: WhoMode; picked: string[]; coins: string; habit: boolean
+}
+const EMPTY_FORM: ChoreForm = {
+  title: '', icon: '🧹', assigned_to: '', frequency: 'weekly', day_of_week: '',
+  part: 'anytime', steps: '', who: 'one', picked: [], coins: '0', habit: false,
+}
 
 export default function Chores() {
   const [chores, setChores] = useState<Chore[]>([])
@@ -38,13 +48,15 @@ export default function Chores() {
 
   // Family member dialog: null = closed, 'new' = adding
   const [memberDialog, setMemberDialog] = useState<FamilyMember | 'new' | null>(null)
-  const [memberForm, setMemberForm] = useState<{ name: string; icon: string; photo_url: string | null; birthday: string }>({ name: '', icon: '🙂', photo_url: null, birthday: '' })
+  const [memberForm, setMemberForm] = useState<{ name: string; icon: string; photo_url: string | null; birthday: string; earns_coins: boolean }>({ name: '', icon: '🙂', photo_url: null, birthday: '', earns_coins: false })
+  const [rewardsKey, setRewardsKey] = useState(0)
   const [removingMember, setRemovingMember] = useState<FamilyMember | null>(null)
 
   const load = () => {
     getChores().then(setChores).catch(() => {})
     getFamily().then(setMembers).catch(() => {})
     getPastChores().then(setPast).catch(() => {})
+    setRewardsKey(k => k + 1)
   }
   useEffect(() => { load() }, [])
 
@@ -58,6 +70,9 @@ export default function Chores() {
       assigned_to: (chore.override_active ? chore.original_assigned_to : chore.assigned_to) || '',
       frequency: chore.frequency,
       day_of_week: chore.day_of_week != null ? String(chore.day_of_week) : '',
+      part: chore.part || 'anytime', steps: (chore.steps || []).join('\n'),
+      who: chore.rotation?.length ? 'turns' : 'one', picked: chore.rotation || [],
+      coins: String(chore.coins || 0), habit: !!chore.habit,
     })
     setChoreDialog(chore)
   }
@@ -66,13 +81,29 @@ export default function Chores() {
     if (!form.title.trim()) { toast.error('Give the chore a name'); return }
     const weekly = form.frequency === 'weekly' || form.frequency === 'biweekly'
     const day = weekly && form.day_of_week !== '' ? Number(form.day_of_week) : undefined
+    const coins = Math.max(0, Math.min(100, Math.round(Number(form.coins) || 0)))
+    if ((form.who === 'turns' || form.who === 'each') && form.picked.length < 2) { toast.error('Pick at least two people'); return }
+    const extra = {
+      part: form.part, steps: form.steps.split('\n').map(x => x.trim()).filter(Boolean), coins, habit: form.habit,
+    }
+    const base = { title: form.title.trim(), icon: form.icon, frequency: form.frequency, day_of_week: day, ...extra }
     setSaving(true)
     try {
       if (choreDialog === 'new') {
-        await createChore({ title: form.title.trim(), icon: form.icon, assigned_to: form.assigned_to || undefined, frequency: form.frequency, day_of_week: day })
-        toast.success('Chore added')
+        if (form.who === 'each') {
+          for (const name of form.picked) await createChore({ ...base, assigned_to: name })
+          toast.success(`Added for ${form.picked.length} people`)
+        } else if (form.who === 'turns') {
+          await createChore({ ...base, rotation: form.picked })
+          toast.success('Chore added')
+        } else {
+          await createChore({ ...base, assigned_to: form.assigned_to || undefined })
+          toast.success('Chore added')
+        }
       } else if (choreDialog) {
-        await updateChore(choreDialog.id, { title: form.title.trim(), icon: form.icon, assigned_to: form.assigned_to, frequency: form.frequency, day_of_week: day })
+        await updateChore(choreDialog.id, form.who === 'turns'
+          ? { ...base, rotation: form.picked, assigned_to: '' }
+          : { ...base, rotation: [], assigned_to: form.assigned_to })
         toast.success('Chore updated')
       }
       setChoreDialog(null); load()
@@ -112,7 +143,7 @@ export default function Chores() {
   async function saveMember() {
     if (!memberForm.name.trim()) { toast.error('Enter a name'); return }
     try {
-      const body = { name: memberForm.name.trim(), icon: memberForm.icon, photo_url: memberForm.photo_url ?? '', birthday: memberForm.birthday || null }
+      const body = { name: memberForm.name.trim(), icon: memberForm.icon, photo_url: memberForm.photo_url ?? '', birthday: memberForm.birthday || null, earns_coins: memberForm.earns_coins }
       if (memberDialog === 'new') await createFamilyMember(body)
       else if (memberDialog) await updateFamilyMember(memberDialog.id, body)
       toast.success(memberDialog === 'new' ? `Added ${memberForm.name.trim()}` : 'Saved')
@@ -135,7 +166,7 @@ export default function Chores() {
     <Page>
       <PageHeader title="Chores" description={chores.length ? `${doneCount} of ${chores.length} done this period` : 'Who does what, checked off as it gets done.'}
         actions={<>
-          <Button icon={UserPlus} onClick={() => { setMemberForm({ name: '', icon: '🙂', photo_url: null, birthday: '' }); setMemberDialog('new') }}>Add person</Button>
+          <Button icon={UserPlus} onClick={() => { setMemberForm({ name: '', icon: '🙂', photo_url: null, birthday: '', earns_coins: false }); setMemberDialog('new') }}>Add person</Button>
           <Button variant="primary" icon={Plus} onClick={() => openNew()}>Add chore</Button>
         </>} />
 
@@ -149,7 +180,7 @@ export default function Chores() {
                 </button>
               }
               items={[
-                { label: 'Edit', icon: Pencil, onSelect: () => { setMemberForm({ name: m.name, icon: m.icon || '🙂', photo_url: m.photo_url ?? null, birthday: m.birthday || '' }); setMemberDialog(m) } },
+                { label: 'Edit', icon: Pencil, onSelect: () => { setMemberForm({ name: m.name, icon: m.icon || '🙂', photo_url: m.photo_url ?? null, birthday: m.birthday || '', earns_coins: !!m.earns_coins }); setMemberDialog(m) } },
                 { label: `Add a chore for ${m.name}`, icon: Plus, onSelect: () => openNew(m.name) },
                 { separator: true },
                 { label: 'Remove from family', icon: X, danger: true, onSelect: () => setRemovingMember(m) },
@@ -163,7 +194,7 @@ export default function Chores() {
           <EmptyState icon={ClipboardList} title="No chores yet"
             description="Add the people in the house, then give everyone their chores. Emerald can add chores from chat too."
             action={<>
-              <Button icon={UserPlus} onClick={() => { setMemberForm({ name: '', icon: '🙂', photo_url: null, birthday: '' }); setMemberDialog('new') }}>Add person</Button>
+              <Button icon={UserPlus} onClick={() => { setMemberForm({ name: '', icon: '🙂', photo_url: null, birthday: '', earns_coins: false }); setMemberDialog('new') }}>Add person</Button>
               <Button variant="primary" icon={Plus} onClick={() => openNew()}>Add chore</Button>
             </>} />
         </Panel>
@@ -197,6 +228,11 @@ export default function Chores() {
                             <p className="truncate text-xs text-muted">
                               {FREQ_LABEL[chore.frequency]}
                               {(chore.frequency === 'weekly' || chore.frequency === 'biweekly') && chore.day_of_week != null && `, ${DAYS[chore.day_of_week]}`}
+                              {chore.part && chore.part !== 'anytime' && ` · ${PART_LABEL[chore.part]}`}
+                              {chore.rotation && chore.rotation.length > 1 && ` · taking turns`}
+                              {!!chore.steps?.length && ` · ${chore.steps.length} steps`}
+                              {!!chore.coins && ` · ${coinWord(chore.coins)}`}
+                              {chore.habit && !!chore.streak && ` · 🔥 ${chore.streak}`}
                               {chore.override_active && ` (covering for ${chore.original_assigned_to || 'anyone'})`}
                               {isDone && chore.last_completed_by && `. Done by ${chore.last_completed_by}`}
                             </p>
@@ -220,6 +256,8 @@ export default function Chores() {
         </div>
       )}
 
+      <RewardsPanel key={rewardsKey} members={members} onChanged={() => getPastChores().then(setPast).catch(() => {})} />
+
       {past.length > 0 && (
         <Panel className="mt-6" padded={false}
           title={<span className="flex items-center gap-2"><History size={16} className="text-muted" aria-hidden />History</span>}
@@ -230,6 +268,7 @@ export default function Chores() {
                 <span className="w-6 text-center leading-none" aria-hidden>{p.icon || '✅'}</span>
                 <span className="min-w-0 flex-1 truncate text-ink">{p.title}</span>
                 {p.completed_by && <span className="text-ui text-muted">{p.completed_by}</span>}
+                {!!p.coins && <span className="text-ui text-honey tnum">+{p.coins}</span>}
                 <span className="w-28 text-right text-ui text-muted tnum">
                   {/* completed_at is naive UTC from the backend — pin it so local rendering is right */}
                   {new Date(p.completed_at.endsWith('Z') ? p.completed_at : p.completed_at + 'Z')
@@ -237,7 +276,7 @@ export default function Chores() {
                 </span>
                 <IconButton icon={Pencil} label={`Rename ${p.title}`} size="sm" onClick={() => setRenaming({ id: p.chore_id, title: p.title })}
                   className="opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100" />
-                <IconButton icon={RotateCcw} label="It wasn't done: undo this check-off" size="sm" onClick={() => restore(p)}
+                <IconButton icon={RotateCcw} label={p.coins ? "It wasn't done: undo this check-off and take its coins back" : "It wasn't done: undo this check-off"} size="sm" onClick={() => restore(p)}
                   className="opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100" />
               </li>
             ))}
@@ -266,12 +305,39 @@ export default function Chores() {
               <Input autoFocus value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} placeholder="Take out the trash" />
             </Field>
           </div>
-          <Field label="Whose job">
-            <Select value={form.assigned_to} onChange={e => setForm(f => ({ ...f, assigned_to: e.target.value }))}>
-              <option value="">Anyone</option>
-              {members.map(m => <option key={m.id} value={m.name}>{m.icon || '🙂'} {m.name}</option>)}
-            </Select>
-          </Field>
+          <div className="space-y-2">
+            <Tabs label="Whose job" value={form.who} onChange={v => setForm(f => ({ ...f, who: v }))}
+              tabs={[
+                { id: 'one', label: 'One person' },
+                { id: 'turns', label: 'Take turns' },
+                ...(choreDialog === 'new' ? [{ id: 'each' as WhoMode, label: 'Each does it' }] : []),
+              ]} />
+            {form.who === 'one' ? (
+              <Select aria-label="Whose job" value={form.assigned_to} onChange={e => setForm(f => ({ ...f, assigned_to: e.target.value }))}>
+                <option value="">Anyone</option>
+                {members.map(m => <option key={m.id} value={m.name}>{m.icon || '🙂'} {m.name}</option>)}
+              </Select>
+            ) : (
+              <div>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label={form.who === 'turns' ? 'Who takes turns, in order' : 'Who each does it'}>
+                  {members.map(m => {
+                    const n = form.picked.indexOf(m.name)
+                    return (
+                      <button key={m.id} type="button" aria-pressed={n >= 0}
+                        onClick={() => setForm(f => ({ ...f, picked: n >= 0 ? f.picked.filter(x => x !== m.name) : [...f.picked, m.name] }))}
+                        className={cn('flex h-10 items-center gap-1.5 rounded-full border px-3 text-sm',
+                          n >= 0 ? 'border-transparent bg-action text-action-on' : 'border-line bg-surface text-ink hover:border-muted/50')}>
+                        {form.who === 'turns' && n >= 0 ? <b className="tnum">{n + 1}</b> : <span aria-hidden>{m.icon || '🙂'}</span>}{m.name}
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="mt-1.5 text-xs text-muted">
+                  {form.who === 'turns' ? 'They swap each time it comes round, in the order you tap them.' : 'Everyone picked gets their own copy of this chore.'}
+                </p>
+              </div>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <Field label="How often" className={weekly ? undefined : 'col-span-2'}>
               <Select value={form.frequency} onChange={e => setForm(f => ({ ...f, frequency: e.target.value }))}>
@@ -286,6 +352,23 @@ export default function Chores() {
                 </Select>
               </Field>
             )}
+          </div>
+          <Field label="Part of the day" hint="The kitchen wall groups chores this way and shows what's due now.">
+            <Select value={form.part} onChange={e => setForm(f => ({ ...f, part: e.target.value as ChorePart }))}>
+              {PARTS.map(p => <option key={p} value={p}>{PART_LABEL[p]}</option>)}
+            </Select>
+          </Field>
+          <Field label="Steps (optional)" hint="One per line. Ticking the last step checks the chore off.">
+            <Textarea rows={3} value={form.steps} placeholder={'Pillow on top\nBlanket straight'} onChange={e => setForm(f => ({ ...f, steps: e.target.value }))} />
+          </Field>
+          <div className="grid grid-cols-2 items-end gap-3">
+            <Field label="Coins it earns" hint="Only for people who collect coins.">
+              <Input type="number" inputMode="numeric" min={0} max={100} value={form.coins} onChange={e => setForm(f => ({ ...f, coins: e.target.value }))} />
+            </Field>
+            <label className="flex h-10 items-center gap-2 text-sm text-ink">
+              <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--action))]" checked={form.habit} onChange={e => setForm(f => ({ ...f, habit: e.target.checked }))} />
+              Keep a streak 🔥
+            </label>
           </div>
           <button type="submit" hidden />
         </form>
@@ -354,6 +437,11 @@ export default function Chores() {
           </Field>
           <PhotoPicker shape="round" label="Photo (optional)" value={memberForm.photo_url}
             onChange={url => setMemberForm(f => ({ ...f, photo_url: url }))} />
+          <label className="flex items-start gap-2.5 text-sm text-ink">
+            <input type="checkbox" className="mt-0.5 h-5 w-5 accent-[rgb(var(--action))]" checked={memberForm.earns_coins}
+              onChange={e => setMemberForm(f => ({ ...f, earns_coins: e.target.checked }))} />
+            <span>Collects coins<span className="block text-xs text-muted">Chores pay them coins to spend in the family reward shop.</span></span>
+          </label>
           <button type="submit" hidden />
         </form>
       </Dialog>

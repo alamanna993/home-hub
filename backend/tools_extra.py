@@ -210,9 +210,13 @@ async def run(name: str, args: dict, db, source: str):
         who = (args.get("person") or "").strip()
         m = db.query(FamilyMember).filter(FamilyMember.name.ilike(f"%{who}%")).first() if who else None
         who = m.name if m else (tidy(who) if who else credited_person(db, source) or chore.assigned_to)
-        db.add(ChoreCompletion(chore_id=chore.id, completed_by=who))
+        from routers.chores import chore_to_dict, record_completion
+        if chore_to_dict(chore, db)["done_this_period"]:
+            return f"'{chore.title}' is already checked off."
+        comp = record_completion(db, chore, who)
         db.commit()
-        return f"Checked off '{chore.title}'" + (f" for {who}." if who else ".")
+        paid = f" (+{comp.coins} coins)" if comp.coins else ""
+        return f"Checked off '{chore.title}'" + (f" for {comp.completed_by}" if comp.completed_by else "") + paid + "."
 
     # --------------------------------------------------------------- recipes
     if name == "update_recipe":

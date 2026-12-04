@@ -127,6 +127,17 @@ export default function Me() {
       {/* My chores */}
       {data?.member && <MyChores chores={data.chores ?? []} who={data.member.name} onChanged={load} />}
 
+      {/* Reward requests from the kitchen wall */}
+      {!!data?.rewards_waiting && (
+        <Link to="/chores" className="flex min-h-16 items-center gap-3 rounded-panel border border-honey/40 bg-honey/10 px-4 py-3">
+          <span className="text-2xl" aria-hidden>🎁</span>
+          <span className="min-w-0 flex-1 text-lg font-semibold text-ink">
+            {data.rewards_waiting === 1 ? 'A reward request is waiting' : `${data.rewards_waiting} reward requests are waiting`}
+            <span className="block text-sm font-normal text-muted">Say yes or not now on the Chores page</span>
+          </span>
+          <ChevronRight size={20} aria-hidden className="text-muted" />
+        </Link>
+      )}
 
       {/* The family, one tap away */}
       <section aria-label="Family" className="overflow-hidden rounded-panel border border-line bg-surface">

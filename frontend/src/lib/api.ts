@@ -254,13 +254,22 @@ export interface Chore {
   assigned_to?: string; frequency: 'once' | 'daily' | 'weekly' | 'biweekly' | 'monthly'
   day_of_week?: number
   override_active?: boolean; original_assigned_to?: string
+  part?: ChorePart; steps?: string[]; steps_done?: number[]; rotation?: string[]
+  coins?: number; habit?: boolean; streak?: number
   done_this_period: boolean
   last_completed_at?: string; last_completed_by?: string
 }
 
+export type ChorePart = 'morning' | 'after_school' | 'evening' | 'anytime'
+
 export interface PastChore {
   id: number; chore_id: number; title: string; icon?: string
-  frequency: string; completed_at: string; completed_by?: string
+  frequency: string; completed_at: string; completed_by?: string; coins?: number
+}
+
+export interface ChoreFields {
+  title?: string; description?: string; icon?: string; assigned_to?: string; frequency?: string; day_of_week?: number
+  part?: ChorePart; steps?: string[]; rotation?: string[]; coins?: number; habit?: boolean
 }
 
 export const getChores = () => api.get<Chore[]>('/chores/').then(r => r.data)
@@ -269,7 +278,7 @@ export const getPastChores = () => api.get<PastChore[]>('/chores/past').then(r =
 
 export const clearPastChores = () => api.delete('/chores/past').then(r => r.data)
 
-export const updateChore = (id: number, data: { title?: string; icon?: string; assigned_to?: string; frequency?: string; day_of_week?: number }) =>
+export const updateChore = (id: number, data: ChoreFields) =>
   api.patch<Chore>(`/chores/${id}`, data).then(r => r.data)
 
 export const deleteChoreCompletion = (completionId: number) =>
@@ -278,7 +287,7 @@ export const deleteChoreCompletion = (completionId: number) =>
 export const reassignChore = (id: number, person: string | null, permanent: boolean) =>
   api.post<Chore>(`/chores/${id}/reassign`, { person, permanent }).then(r => r.data)
 
-export const createChore = (data: { title: string; description?: string; icon?: string; assigned_to?: string; frequency?: string; day_of_week?: number }) =>
+export const createChore = (data: ChoreFields & { title: string }) =>
   api.post<Chore>('/chores/', data).then(r => r.data)
 
 export const completeChore = (id: number, completed_by?: string) =>
@@ -290,15 +299,37 @@ export const uncompleteChore = (id: number) =>
 export const deleteChore = (id: number) =>
   api.delete(`/chores/${id}`).then(r => r.data)
 
+export const tickChoreStep = (id: number, index: number, done: boolean, completed_by?: string) =>
+  api.post<Chore>(`/chores/${id}/step`, { index, done, completed_by }).then(r => r.data)
+
+// ---- Reward shop (chore coins) ----
+export interface Reward { id: number; title: string; icon?: string | null; cost: number }
+export interface CoinBalance { member_id: number; name: string; icon?: string | null; photo_url?: string | null; color?: string | null; coins: number }
+export interface RewardRequest {
+  id: number; member_id: number; member?: string | null; reward_id?: number | null; title: string; icon?: string | null; cost: number
+  status: 'waiting' | 'yes' | 'no'; decided_by?: string | null; created_at?: string | null; decided_at?: string | null
+}
+export interface RewardShop { rewards: Reward[]; balances: CoinBalance[]; waiting: RewardRequest[]; recent: RewardRequest[]; can_decide: boolean }
+
+export const getRewards = () => api.get<RewardShop>('/rewards/').then(r => r.data)
+export const addReward = (data: { title: string; icon?: string; cost: number }) => api.post<Reward>('/rewards/', data).then(r => r.data)
+export const editReward = (id: number, data: { title?: string; icon?: string; cost?: number }) => api.patch<Reward>(`/rewards/${id}`, data).then(r => r.data)
+export const removeReward = (id: number) => api.delete(`/rewards/${id}`).then(r => r.data)
+export const askReward = (id: number, member_id: number) => api.post<RewardRequest>(`/rewards/${id}/ask`, { member_id }).then(r => r.data)
+export const decideReward = (requestId: number, yes: boolean) => api.post<RewardRequest>(`/rewards/requests/${requestId}/decide`, { yes }).then(r => r.data)
+export const cancelReward = (requestId: number) => api.post(`/rewards/requests/${requestId}/cancel`, {}).then(r => r.data)
+export const giveCoins = (member_id: number, amount: number, reason?: string) =>
+  api.post<{ member_id: number; coins: number }>('/rewards/coins', { member_id, amount, reason }).then(r => r.data)
+
 // ---- Family ----
-export interface FamilyMember { id: number; name: string; icon?: string; color?: string; photo_url?: string | null; birthday?: string | null }
+export interface FamilyMember { id: number; name: string; icon?: string; color?: string; photo_url?: string | null; birthday?: string | null; earns_coins?: boolean }
 
 export const getFamily = () => api.get<FamilyMember[]>('/family/').then(r => r.data)
 
-export const createFamilyMember = (data: { name: string; icon?: string; color?: string; photo_url?: string | null; birthday?: string | null }) =>
+export const createFamilyMember = (data: { name: string; icon?: string; color?: string; photo_url?: string | null; birthday?: string | null; earns_coins?: boolean }) =>
   api.post<FamilyMember>('/family/', data).then(r => r.data)
 
-export const updateFamilyMember = (id: number, data: { name?: string; icon?: string; color?: string; photo_url?: string | null; birthday?: string | null }) =>
+export const updateFamilyMember = (id: number, data: { name?: string; icon?: string; color?: string; photo_url?: string | null; birthday?: string | null; earns_coins?: boolean }) =>
   api.patch<FamilyMember>(`/family/${id}`, data).then(r => r.data)
 
 export const deleteFamilyMember = (id: number) =>
@@ -560,7 +591,7 @@ export interface MeToday {
   member: { id: number; name: string; icon?: string | null; color?: string | null; photo_url?: string | null } | null
   family_view?: boolean; needs_setup?: boolean
   diary?: MyDiaryToday | null
-  events?: MyEvent[]; calendars?: number; chores?: Chore[]
+  events?: MyEvent[]; calendars?: number; chores?: Chore[]; rewards_waiting?: number
 }
 export interface PersonToPick { id: number; name: string; icon?: string | null; photo_url?: string | null; free: boolean }
 export interface MyCalendar {

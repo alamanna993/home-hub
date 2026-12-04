@@ -6,8 +6,10 @@ import {
 } from 'lucide-react'
 import {
   createCountdown, deleteCountdown, errorText, getEvents, mediaUrl,
-  type CalendarEvent, type Chore, type DailyVerse, type FamilyMember, type Meal, type Recipe, type ShoppingLine, type Upcoming, type Weather,
+  type CalendarEvent, type Chore, type CoinBalance, type DailyVerse, type FamilyMember, type Meal, type Recipe, type RewardShop,
+  type ShoppingLine, type Upcoming, type Weather,
 } from '../../lib/api'
+import { PARTS, PART_LABEL, coinWord, partNow } from '../../lib/chores'
 import PersonAvatar from '../PersonAvatar'
 import { formatTime, getUse24, localIso } from '../../lib/time'
 import { WallSheet } from './WallSheet'
@@ -128,9 +130,13 @@ function Ring({ done, total, color }: { done: number; total: number; color: stri
   )
 }
 
-export function ChoresCard({ people, upcoming, onOpen }: {
+export const Coin = ({ n }: { n: number }) => <span className="wall-coin"><i aria-hidden>¢</i>{n}</span>
+
+export function ChoresCard({ people, upcoming, onOpen, coins, now }: {
   people: ReturnType<typeof byPerson>; upcoming: Upcoming[]; onOpen: (name: string) => void
+  coins?: Record<string, number>; now?: Date
 }) {
+  const parted = people.some(p => p.chores.some(c => c.part && c.part !== 'anytime'))
   const [i, setI] = useState(0)
   const ticker = upcoming.slice(0, 4)
   useEffect(() => {
@@ -143,7 +149,7 @@ export function ChoresCard({ people, upcoming, onOpen }: {
   const done = people.reduce((n, p) => n + p.chores.filter(c => c.done_this_period).length, 0)
   return (
     <section className="wall-card" aria-labelledby="w-chores">
-      <h2 id="w-chores" className="wall-ctitle">Chores <span>{total ? `${done} of ${total} done` : ''}</span></h2>
+      <h2 id="w-chores" className="wall-ctitle">Chores <span>{total ? `${done} of ${total} done` : ''}{parted && now ? ` · ${PART_LABEL[partNow(now)].toLowerCase()} now` : ''}</span></h2>
       {people.length === 0 ? <p className="wall-empty">Nothing to do today</p> : (
         <div className={`wall-people${people.length > 4 ? ' many' : ''}`}>
           {people.map(p => {
@@ -162,6 +168,7 @@ export function ChoresCard({ people, upcoming, onOpen }: {
                 </span>
                 <span className="nm">{p.name}</span>
                 <span className="cnt">{all ? 'All done!' : `${d} of ${p.chores.length}`}</span>
+                {coins && coins[p.name] != null && <Coin n={coins[p.name]} />}
               </button>
             )
           })}
@@ -179,30 +186,123 @@ export function ChoresCard({ people, upcoming, onOpen }: {
   )
 }
 
-/** One person's chores, big enough for small fingers. */
-export function PersonSheet({ person, onTick, onClose }: {
-  person: ReturnType<typeof byPerson>[number]; onTick: (c: Chore) => void; onClose: () => void
+/** One person's chores, big enough for small fingers: grouped by part of the day, with steps, and their shop. */
+export function PersonSheet({ person, now, onTick, onStep, shop, balance, onAsk, onCancel, onClose }: {
+  person: ReturnType<typeof byPerson>[number]; now: Date; onTick: (c: Chore) => void; onStep: (c: Chore, i: number, done: boolean) => void
+  shop?: RewardShop | null; balance?: CoinBalance; onAsk: (rewardId: number, memberId: number) => void; onCancel: (requestId: number) => void
+  onClose: () => void
 }) {
-  const left = person.chores.filter(c => !c.done_this_period)
-  const done = person.chores.filter(c => c.done_this_period)
+  const [tab, setTab] = useState<'list' | 'shop'>('list')
   const head = person.member
     ? <PersonAvatar name={person.name} icon={person.member.icon} photo={person.member.photo_url} size={0} className="!h-[3em] !w-[3em] !text-[1.6em]" />
     : null
-  const row = (c: Chore) => (
-    <button key={c.id} type="button" role="checkbox" aria-checked={c.done_this_period} onClick={() => onTick(c)}
-      className={`wall-task${c.done_this_period ? ' done' : ''}`}>
-      <span className="ic" aria-hidden>{c.icon || '🧹'}</span>
-      <span className="tx"><span>{c.title}</span>{person.name === ANYONE && <small>{c.assigned_to || 'Anyone can do it'}</small>}</span>
-      <span className="box" aria-hidden>{c.done_this_period && <Check strokeWidth={3} className="h-[1.2em] w-[1.2em]" />}</span>
+  const sub = (c: Chore) => [
+    person.name === ANYONE ? c.assigned_to || 'Anyone can do it' : '',
+    c.coins && balance ? coinWord(c.coins) : '',
+    c.habit && c.streak ? `🔥 ${c.streak} in a row` : '',
+    c.rotation && c.rotation.length > 1 ? 'your turn' : '',
+  ].filter(Boolean).join(' · ')
+  const row = (c: Chore) => {
+    const s = sub(c)
+    return (
+      <div key={c.id} style={{ display: 'grid', gap: '0.4em' }}>
+        <button type="button" role="checkbox" aria-checked={c.done_this_period} onClick={() => onTick(c)}
+          className={`wall-task${c.done_this_period ? ' done' : ''}`}>
+          <span className="ic" aria-hidden>{c.icon || '🧹'}</span>
+          <span className="tx"><span>{c.title}</span>{s && <small>{s}</small>}</span>
+          <span className="box" aria-hidden>{c.done_this_period && <Check strokeWidth={3} className="h-[1.2em] w-[1.2em]" />}</span>
+        </button>
+        {!!c.steps?.length && !c.done_this_period && (
+          <div className="wall-steps" role="group" aria-label={`${c.title} steps`}>
+            {c.steps.map((st, i) => {
+              const on = (c.steps_done || []).includes(i)
+              return (
+                <button key={i} type="button" className="wall-step" aria-pressed={on} onClick={() => onStep(c, i, !on)}>
+                  {on ? '✓ ' : ''}{st}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    )
+  }
+  const parted = person.chores.some(c => c.part && c.part !== 'anytime')
+  const current = partNow(now)
+  const earns = !!balance && !!person.member
+  const mine = (shop?.waiting || []).filter(q => q.member_id === person.member?.id)
+  const actions = earns ? <>
+    <Coin n={balance!.coins} />
+    <button type="button" className="wall-pillbtn" onClick={() => setTab(t => (t === 'list' ? 'shop' : 'list'))}>
+      {tab === 'list' ? <><span aria-hidden>🛍️</span> Shop</> : <><Check aria-hidden className="h-[1.1em] w-[1.1em]" /> My list</>}
     </button>
-  )
-  return (
-    <WallSheet title={person.name === ANYONE ? 'Anyone can do these' : `${person.name}'s chores`} head={head} onClose={onClose}>
+  </> : undefined
+
+  let body
+  if (tab === 'shop' && earns) {
+    const rewards = shop?.rewards || []
+    body = (
+      <div className="wall-scroll">
+        {mine.length > 0 && <>
+          <p className="wall-sub">Waiting for a grown-up</p>
+          {mine.map(q => (
+            <div key={q.id} className="wall-row" style={{ flexWrap: 'nowrap' }}>
+              <span style={{ fontSize: '1.4em' }} aria-hidden>{q.icon || '🎁'}</span>
+              <span style={{ flex: 1 }}>{q.title} <span style={{ color: 'rgb(var(--muted))' }}>({coinWord(q.cost)} held)</span></span>
+              <button type="button" className="wall-pillbtn" onClick={() => onCancel(q.id)}>Never mind</button>
+            </div>
+          ))}
+        </>}
+        <p className="wall-sub">Spend your coins</p>
+        {rewards.length === 0 ? <p className="wall-empty">The shop is empty. Ask a grown-up to add some rewards.</p> : (
+          <div className="wall-shop-grid">
+            {rewards.map(r => {
+              const asked = mine.some(q => q.reward_id === r.id)
+              const short = r.cost - balance!.coins
+              return (
+                <div key={r.id} className="wall-prize">
+                  <span className="big" aria-hidden>{r.icon || '🎁'}</span>
+                  <b>{r.title}</b>
+                  <Coin n={r.cost} />
+                  <button type="button" className={asked ? 'asked' : undefined} disabled={asked || short > 0}
+                    onClick={() => onAsk(r.id, person.member!.id)}>
+                    {asked ? 'Asked ✓' : short > 0 ? `Need ${short} more` : 'Ask for it'}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+        <p style={{ color: 'rgb(var(--muted))', fontSize: '0.8em' }}>A grown-up says yes on their phone. If they say no, the coins come back.</p>
+      </div>
+    )
+  } else if (parted) {
+    const order = PARTS.filter(p => person.chores.some(c => (c.part || 'anytime') === p))
+    body = (
+      <div className="wall-scroll">
+        {person.chores.every(c => c.done_this_period) && <p className="wall-empty">All done today. Well done!</p>}
+        {order.map(p => (
+          <div key={p} style={{ display: 'grid', gap: '0.5em' }}>
+            <p className={`wall-part${p === current ? ' now' : ''}`}>{PART_LABEL[p]}{p === current ? ' · now' : ''}</p>
+            {person.chores.filter(c => (c.part || 'anytime') === p).map(row)}
+          </div>
+        ))}
+      </div>
+    )
+  } else {
+    const left = person.chores.filter(c => !c.done_this_period)
+    const done = person.chores.filter(c => c.done_this_period)
+    body = (
       <div className="wall-scroll">
         {left.length === 0 && <p className="wall-empty">All done today. Well done!</p>}
         {left.map(row)}
         {done.length > 0 && <><p className="wall-sub">Done</p>{done.map(row)}</>}
       </div>
+    )
+  }
+  return (
+    <WallSheet title={person.name === ANYONE ? 'Anyone can do these' : `${person.name}'s chores`} head={head} actions={actions} onClose={onClose}>
+      {body}
     </WallSheet>
   )
 }

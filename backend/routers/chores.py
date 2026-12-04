@@ -4,11 +4,14 @@ from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime, date, timedelta
 from database import get_db
-from models import Chore, ChoreCompletion
+from models import Chore, ChoreCompletion, FamilyMember
 
 router = APIRouter(prefix="/chores", tags=["chores"])
 
 FREQUENCIES = ("once", "daily", "weekly", "biweekly", "monthly")
+PARTS = ("morning", "after_school", "evening", "anytime")
+MAX_STEPS = 10
+MAX_COINS = 100
 
 # Keyword → emoji for chores created from chat, where nobody picks an icon by hand.
 CHORE_ICONS = (
@@ -38,6 +41,10 @@ CHORE_ICONS = (
     (("mail", "package",), "📬"),
     (("toy", "playroom", "tidy",), "🧸"),
     (("water",), "💧"),
+    (("teeth", "toothbrush", "floss"), "🪥"),
+    (("backpack", "lunchbox"), "🎒"),
+    (("dressed", "pajama", "pyjama"), "👕"),
+    (("shoe",), "👟"),
 )
 
 
@@ -56,6 +63,11 @@ class ChoreCreate(BaseModel):
     assigned_to: Optional[str] = None
     frequency: str = "weekly"
     day_of_week: Optional[int] = None
+    part: Optional[str] = None
+    steps: Optional[list[str]] = None
+    rotation: Optional[list[str]] = None     # take turns, in this order
+    coins: Optional[int] = None
+    habit: Optional[bool] = None
 
 
 class ChoreUpdate(BaseModel):
@@ -65,6 +77,42 @@ class ChoreUpdate(BaseModel):
     assigned_to: Optional[str] = None
     frequency: Optional[str] = None
     day_of_week: Optional[int] = None
+    part: Optional[str] = None
+    steps: Optional[list[str]] = None
+    rotation: Optional[list[str]] = None     # [] or null = stop taking turns
+    coins: Optional[int] = None
+    habit: Optional[bool] = None
+
+
+def _clean(updates: dict) -> dict:
+    """Check and tidy the new chore options."""
+    if "frequency" in updates and updates["frequency"] not in FREQUENCIES:
+        raise HTTPException(status_code=400, detail=f"frequency must be one of {FREQUENCIES}")
+    if "part" in updates:
+        updates["part"] = updates["part"] or "anytime"
+        if updates["part"] not in PARTS:
+            raise HTTPException(status_code=400, detail=f"part must be one of {PARTS}")
+    if "steps" in updates:
+        steps = [str(x).strip()[:80] for x in (updates["steps"] or []) if str(x).strip()]
+        if len(steps) > MAX_STEPS:
+            raise HTTPException(status_code=400, detail=f"Up to {MAX_STEPS} steps")
+        updates["steps"] = steps or None
+        updates["steps_done"] = None          # the old ticks may not match the new steps
+    if "rotation" in updates:
+        names = []
+        for n in updates["rotation"] or []:
+            n = str(n).strip()
+            if n and n not in names:
+                names.append(n)
+        updates["rotation"] = names if len(names) >= 2 else None
+    if "coins" in updates:
+        c = updates["coins"] or 0
+        if c < 0 or c > MAX_COINS:
+            raise HTTPException(status_code=400, detail=f"Coins must be 0 to {MAX_COINS}")
+        updates["coins"] = c
+    if "habit" in updates:
+        updates["habit"] = bool(updates["habit"])
+    return updates
 
 
 class CompleteRequest(BaseModel):
@@ -113,6 +161,93 @@ def _next_period_start(chore: Chore, today: date) -> date | None:
     return None  # "once" has no next period
 
 
+def _local_day(utc_naive: datetime) -> date:
+    from datetime import timezone
+    return utc_naive.replace(tzinfo=timezone.utc).astimezone().date()
+
+
+def _period_index(chore: Chore, today: date) -> int:
+    """How many periods since the chore was made: whose turn it is goes round by this."""
+    anchor = (chore.created_at or datetime(2024, 1, 1)).date()
+    if chore.frequency == "daily":
+        return max(0, (today - anchor).days)
+    if chore.frequency in ("weekly", "biweekly"):
+        a = anchor - timedelta(days=anchor.weekday())
+        weeks = max(0, (today - timedelta(days=today.weekday()) - a).days // 7)
+        return weeks // 2 if chore.frequency == "biweekly" else weeks
+    if chore.frequency == "monthly":
+        return max(0, (today.year - anchor.year) * 12 + today.month - anchor.month)
+    return 0
+
+
+def whose_turn(chore: Chore, today: date | None = None) -> str | None:
+    """The person this chore belongs to right now: a stand-in, else whose turn it is, else its owner."""
+    today = today or date.today()
+    if chore.override_assigned_to and chore.override_until and today < chore.override_until:
+        return chore.override_assigned_to
+    if chore.rotation:
+        return chore.rotation[_period_index(chore, today) % len(chore.rotation)]
+    return chore.assigned_to
+
+
+def _streak(chore: Chore, db: Session, today: date, done_now: bool) -> int:
+    """Periods in a row with a check-off, counting back from now (or from last period, if now isn't done yet)."""
+    if chore.frequency == "once":
+        return 0
+    days = {_local_day(r[0]) for r in
+            db.query(ChoreCompletion.completed_at).filter(ChoreCompletion.chore_id == chore.id).all()}
+    if not days:
+        return 0
+    starts = sorted(days)
+    n, cur = 0, _period_start(chore, today).date()
+    if not done_now:
+        cur = _period_start(chore, cur - timedelta(days=1)).date()
+    while n < 1000:
+        nxt = _next_period_start(chore, cur)
+        if not any(cur <= d < nxt for d in starts):
+            break
+        n += 1
+        cur = _period_start(chore, cur - timedelta(days=1)).date()
+    return n
+
+
+def steps_done(chore: Chore, today: date | None = None) -> list[int]:
+    """Which steps are ticked this period (old ticks from earlier periods don't count)."""
+    st = chore.steps_done or {}
+    since = _period_start(chore, today or date.today()).isoformat()
+    return [i for i in st.get("done", []) if isinstance(i, int)] if st.get("since") == since else []
+
+
+def coins_for(db: Session, chore: Chore, who: str | None) -> int:
+    """What a check-off pays: the chore's coins, if the person who did it earns coins."""
+    if not chore.coins or not who:
+        return 0
+    m = db.query(FamilyMember).filter(FamilyMember.name == who).first()
+    return chore.coins if m and m.earns_coins else 0
+
+
+def record_completion(db: Session, chore: Chore, who: str | None) -> ChoreCompletion:
+    """Check a chore off (the caller commits). Everything that checks chores off comes through here, so coins are paid."""
+    who = who or whose_turn(chore)
+    comp = ChoreCompletion(chore_id=chore.id, completed_by=who, coins=coins_for(db, chore, who))
+    db.add(comp)
+    return comp
+
+
+def keep_coins(db: Session, comps: list, why: str) -> None:
+    """Coins already earned stay earned when old check-offs are cleared away or a chore is deleted:
+    they move into each person's coin book."""
+    from models import CoinEntry
+    totals: dict[str, int] = {}
+    for c in comps:
+        if c.coins and c.completed_by:
+            totals[c.completed_by] = totals.get(c.completed_by, 0) + c.coins
+    for name, amount in totals.items():
+        m = db.query(FamilyMember).filter(FamilyMember.name == name).first()
+        if m:
+            db.add(CoinEntry(member_id=m.id, amount=amount, reason=why, created_by="chores"))
+
+
 def chore_to_dict(chore: Chore, db: Session) -> dict:
     today = date.today()
     since = _utc(_period_start(chore, today))
@@ -129,21 +264,36 @@ def chore_to_dict(chore: Chore, db: Session) -> dict:
         .first()
     )
     override_active = bool(chore.override_assigned_to and chore.override_until and today < chore.override_until)
+    owner = whose_turn(chore, today)
     return {
         "id": chore.id,
         "title": chore.title,
         "description": chore.description,
         "icon": chore.icon,
-        # while a temporary handoff is active, the chore *belongs* to the stand-in
-        "assigned_to": chore.override_assigned_to if override_active else chore.assigned_to,
-        "original_assigned_to": chore.assigned_to if override_active else None,
+        # while a temporary handoff is active, the chore *belongs* to the stand-in; when taking turns, to whoever's turn it is
+        "assigned_to": owner,
+        "original_assigned_to": (whose_turn_base(chore, today)) if override_active else None,
         "override_active": override_active,
         "frequency": chore.frequency,
         "day_of_week": chore.day_of_week,
+        "part": chore.part or "anytime",
+        "steps": chore.steps or [],
+        "steps_done": list(range(len(chore.steps or []))) if done else steps_done(chore, today),
+        "rotation": chore.rotation or [],
+        "coins": chore.coins or 0,
+        "habit": bool(chore.habit),
+        "streak": _streak(chore, db, today, done is not None) if chore.habit else 0,
         "done_this_period": done is not None,
         "last_completed_at": last.completed_at.isoformat() if last else None,
         "last_completed_by": last.completed_by if last else None,
     }
+
+
+def whose_turn_base(chore: Chore, today: date) -> str | None:
+    """Who it would be without the stand-in."""
+    if chore.rotation:
+        return chore.rotation[_period_index(chore, today) % len(chore.rotation)]
+    return chore.assigned_to
 
 
 @router.get("/")
@@ -172,6 +322,7 @@ def past_chores(limit: int = 100, db: Session = Depends(get_db)):
         "frequency": chore.frequency,
         "completed_at": comp.completed_at.isoformat(),
         "completed_by": comp.completed_by,
+        "coins": comp.coins or 0,
     } for comp, chore in rows]
 
 
@@ -184,13 +335,18 @@ def clear_past_chores(db: Session = Depends(get_db)):
     for chore in db.query(Chore).all():
         since = _utc(_period_start(chore, today))
         if chore.frequency == "once":
-            if db.query(ChoreCompletion).filter(ChoreCompletion.chore_id == chore.id).count():
+            comps = db.query(ChoreCompletion).filter(ChoreCompletion.chore_id == chore.id).all()
+            if comps:
+                keep_coins(db, comps, f"Chores up to {today.isoformat()}")
                 db.delete(chore)  # cascade removes its completions
                 removed += 1
             continue
-        removed += (db.query(ChoreCompletion)
-                    .filter(ChoreCompletion.chore_id == chore.id, ChoreCompletion.completed_at < since)
-                    .delete())
+        old = (db.query(ChoreCompletion)
+               .filter(ChoreCompletion.chore_id == chore.id, ChoreCompletion.completed_at < since).all())
+        keep_coins(db, old, f"Chores up to {today.isoformat()}")
+        for c in old:
+            db.delete(c)
+        removed += len(old)
     db.commit()
     return {"ok": True, "removed": removed}
 
@@ -235,9 +391,8 @@ def delete_completion(completion_id: int, db: Session = Depends(get_db)):
 
 @router.post("/", status_code=201)
 def create_chore(data: ChoreCreate, db: Session = Depends(get_db)):
-    if data.frequency not in FREQUENCIES:
-        raise HTTPException(status_code=400, detail=f"frequency must be one of {FREQUENCIES}")
-    chore = Chore(**data.model_dump())
+    fields = _clean({k: v for k, v in data.model_dump().items() if v is not None or k in ("assigned_to",)})
+    chore = Chore(**fields)
     if not chore.icon:
         chore.icon = pick_chore_icon(chore.title)
     db.add(chore)
@@ -251,9 +406,7 @@ def update_chore(chore_id: int, data: ChoreUpdate, db: Session = Depends(get_db)
     chore = db.query(Chore).filter(Chore.id == chore_id).first()
     if not chore:
         raise HTTPException(status_code=404, detail="Chore not found")
-    updates = data.model_dump(exclude_unset=True)
-    if "frequency" in updates and updates["frequency"] not in FREQUENCIES:
-        raise HTTPException(status_code=400, detail=f"frequency must be one of {FREQUENCIES}")
+    updates = _clean(data.model_dump(exclude_unset=True))
     for field, value in updates.items():
         setattr(chore, field, value)
     db.commit()
@@ -266,9 +419,47 @@ def complete_chore(chore_id: int, data: CompleteRequest, db: Session = Depends(g
     chore = db.query(Chore).filter(Chore.id == chore_id).first()
     if not chore:
         raise HTTPException(status_code=404, detail="Chore not found")
-    db.add(ChoreCompletion(chore_id=chore.id, completed_by=data.completed_by or chore.assigned_to))
+    if chore_to_dict(chore, db)["done_this_period"]:
+        return chore_to_dict(chore, db)     # already done (two screens tapped at once): don't pay twice
+    record_completion(db, chore, data.completed_by)
     db.commit()
     return chore_to_dict(chore, db)
+
+
+class StepRequest(BaseModel):
+    index: int
+    done: bool = True
+    completed_by: Optional[str] = None
+
+
+@router.post("/{chore_id}/step")
+def tick_step(chore_id: int, data: StepRequest, db: Session = Depends(get_db)):
+    """Tick one step of a chore's checklist. The last step checks the chore off; unticking a step undoes that."""
+    chore = db.query(Chore).filter(Chore.id == chore_id).first()
+    if not chore:
+        raise HTTPException(status_code=404, detail="Chore not found")
+    steps = chore.steps or []
+    if not 0 <= data.index < len(steps):
+        raise HTTPException(status_code=400, detail="No such step")
+    today = date.today()
+    now = chore_to_dict(chore, db)
+    ticked = set(now["steps_done"])
+    (ticked.add if data.done else ticked.discard)(data.index)
+    chore.steps_done = {"since": _period_start(chore, today).isoformat(), "done": sorted(ticked)}
+    all_done = len(ticked) == len(steps)
+    if all_done and not now["done_this_period"]:
+        record_completion(db, chore, data.completed_by)
+    elif not all_done and now["done_this_period"]:
+        _undo_this_period(db, chore, today)
+    db.commit()
+    return chore_to_dict(chore, db)
+
+
+def _undo_this_period(db: Session, chore: Chore, today: date) -> None:
+    since = _utc(_period_start(chore, today))
+    for comp in (db.query(ChoreCompletion)
+                 .filter(ChoreCompletion.chore_id == chore.id, ChoreCompletion.completed_at >= since).all()):
+        db.delete(comp)   # its coins go with it
 
 
 @router.post("/{chore_id}/uncomplete")
@@ -276,16 +467,10 @@ def uncomplete_chore(chore_id: int, db: Session = Depends(get_db)):
     chore = db.query(Chore).filter(Chore.id == chore_id).first()
     if not chore:
         raise HTTPException(status_code=404, detail="Chore not found")
-    since = _utc(_period_start(chore, date.today()))
-    completion = (
-        db.query(ChoreCompletion)
-        .filter(ChoreCompletion.chore_id == chore.id, ChoreCompletion.completed_at >= since)
-        .order_by(ChoreCompletion.completed_at.desc())
-        .first()
-    )
-    if completion:
-        db.delete(completion)
-        db.commit()
+    # undo this period's check-off (its coins go with it) and untick the steps
+    _undo_this_period(db, chore, date.today())
+    chore.steps_done = None
+    db.commit()
     return chore_to_dict(chore, db)
 
 
@@ -294,6 +479,7 @@ def delete_chore(chore_id: int, db: Session = Depends(get_db)):
     chore = db.query(Chore).filter(Chore.id == chore_id).first()
     if not chore:
         raise HTTPException(status_code=404, detail="Chore not found")
+    keep_coins(db, list(chore.completions), f"{chore.title} (deleted chore)")
     db.delete(chore)
     db.commit()
     return {"ok": True}

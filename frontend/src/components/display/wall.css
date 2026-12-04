@@ -175,3 +175,30 @@ button.wall-card { cursor: pointer; }
 
 .wall :focus-visible { outline: 3px solid rgb(var(--action)); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .wall-chip.ringing, .wall-saver { animation: none; } }
+
+/* chores: coins, parts of the day, steps, the reward shop */
+.wall-coin { display: inline-flex; align-items: center; gap: 0.3em; border-radius: 999px; padding: 0.1em 0.6em 0.1em 0.15em; font-weight: 700;
+  font-variant-numeric: tabular-nums; background: rgb(var(--honey) / 0.16); color: rgb(var(--ink)); font-size: 0.85em; white-space: nowrap; }
+.wall-coin i { width: 1.35em; height: 1.35em; border-radius: 50%; background: rgb(var(--honey)); color: #fff; font-style: normal; font-size: 0.8em;
+  display: grid; place-items: center; }
+.wall-sheet-actions { margin-left: auto; display: flex; gap: 0.5em; align-items: center; }
+.wall-x.after { margin-left: 0; }
+.wall-part { font-size: 0.75em; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 700; color: rgb(var(--muted)); margin-top: 0.5em; }
+.wall-part.now { color: rgb(var(--action)); }
+.wall-steps { display: flex; flex-wrap: wrap; gap: 0.4em; padding-left: 3.2em; }
+.wall-step { font: inherit; font-size: 0.9em; border: 2px solid rgb(var(--line)); background: rgb(var(--surface)); color: rgb(var(--ink));
+  border-radius: 999px; padding: 0.25em 0.8em; min-height: 2.3em; cursor: pointer; }
+.wall-step[aria-pressed="true"] { background: rgb(var(--emerald)); border-color: transparent; color: rgb(var(--on-emerald)); }
+.wall-shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr)); gap: 0.7em; }
+.wall-prize { border: 2px solid rgb(var(--line)); border-radius: 0.9em; padding: 0.8em; display: grid; justify-items: center; gap: 0.35em;
+  background: rgb(var(--canvas)); text-align: center; }
+.wall-prize .big { font-size: 2.6em; line-height: 1; }
+.wall-prize b { font-size: 1em; line-height: 1.2; }
+.wall-prize button { font: inherit; font-weight: 700; border-radius: 999px; border: 0; padding: 0.45em 1em; min-height: 2.4em;
+  background: rgb(var(--action)); color: rgb(var(--on-action)); cursor: pointer; }
+.wall-prize button:disabled { background: rgb(var(--line)); color: rgb(var(--muted)); cursor: default; }
+.wall-prize button.asked { background: rgb(var(--honey) / 0.2); color: rgb(var(--ink)); }
+.wall-stacked .wall-sheet-head { flex-wrap: wrap; }
+.wall-stacked .wall-sheet-head h2 { flex: 1 1 0; }
+.wall-stacked .wall-sheet-actions { order: 3; width: 100%; margin-left: 0; }
+.wall-stacked .wall-x.after { margin-left: auto; }

@@ -15,6 +15,7 @@ class MemberCreate(BaseModel):
     color: Optional[str] = None
     photo_url: Optional[str] = None
     birthday: Optional[date] = None
+    earns_coins: Optional[bool] = None
 
 
 class MemberUpdate(BaseModel):
@@ -23,11 +24,12 @@ class MemberUpdate(BaseModel):
     color: Optional[str] = None
     photo_url: Optional[str] = None   # send "" to remove the photo
     birthday: Optional[date] = None   # send null to remove it
+    earns_coins: Optional[bool] = None
 
 
 def member_to_dict(m: FamilyMember) -> dict:
     return {"id": m.id, "name": m.name, "icon": m.icon, "color": m.color, "photo_url": m.photo_url,
-            "birthday": m.birthday.isoformat() if m.birthday else None}
+            "birthday": m.birthday.isoformat() if m.birthday else None, "earns_coins": bool(m.earns_coins)}
 
 
 @router.get("/")
@@ -42,7 +44,8 @@ def create_member(data: MemberCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Name is required")
     if db.query(FamilyMember).filter(FamilyMember.name.ilike(name)).first():
         raise HTTPException(status_code=400, detail="That family member already exists")
-    member = FamilyMember(name=name, icon=data.icon, color=data.color, photo_url=data.photo_url, birthday=data.birthday)
+    member = FamilyMember(name=name, icon=data.icon, color=data.color, photo_url=data.photo_url, birthday=data.birthday,
+                          earns_coins=bool(data.earns_coins))
     db.add(member)
     db.commit()
     db.refresh(member)
@@ -57,15 +60,15 @@ def update_member(member_id: int, data: MemberUpdate, db: Session = Depends(get_
     updates = data.model_dump(exclude_unset=True)
     if "name" in updates and not (updates["name"] or "").strip():
         raise HTTPException(status_code=400, detail="Name cannot be empty")
-    old_name = member.name
+    new_name = updates.pop("name", None)
     if updates.get("birthday") and updates["birthday"] > date.today():
         raise HTTPException(status_code=400, detail="That birthday is in the future")
     for field, value in updates.items():
         value = value.strip() if isinstance(value, str) else value
         setattr(member, field, (value or None) if field == "photo_url" else value)
-    # Renaming a person carries their chores with them
-    if "name" in updates and member.name != old_name:
-        db.query(Chore).filter(Chore.assigned_to == old_name).update({"assigned_to": member.name})
+    # Renaming a person carries their chores, check-offs (and coins), turns and calendar "Who" with them
+    if new_name is not None:
+        rename_member(db, member, new_name)
     db.commit()
     db.refresh(member)
     return member_to_dict(member)
@@ -106,3 +109,6 @@ def rename_member(db: Session, member: FamilyMember, new_name: str) -> None:
     for ev in db.query(CalendarEvent).filter(CalendarEvent.people.isnot(None)).all():
         if ev.people and old in ev.people:
             ev.people = [new_name if p == old else p for p in ev.people]
+    for c in db.query(Chore).filter(Chore.rotation.isnot(None)).all():
+        if c.rotation and old in c.rotation:
+            c.rotation = [new_name if p == old else p for p in c.rotation]

@@ -4,8 +4,8 @@ import toast from 'react-hot-toast'
 import { CalendarDays, Heart, ShoppingCart, Timer, X } from 'lucide-react'
 import {
   completeChore, errorText, getChores, getDailyVerse, getDisplayConfig, getEvents, getFamily, getMeals, getRecipe, getShopping,
-  getUpcoming, getWeather, uncompleteChore,
-  type CalendarEvent, type Chore, type DailyVerse, type DisplayConfig, type FamilyMember, type Meal, type Recipe,
+  getUpcoming, getWeather, uncompleteChore, getRewards, askReward, cancelReward, tickChoreStep,
+  type RewardShop, type CalendarEvent, type Chore, type DailyVerse, type DisplayConfig, type FamilyMember, type Meal, type Recipe,
   type ShoppingLine, type Upcoming, type Weather,
 } from '../lib/api'
 import { EmeraldChatProvider, useEmeraldChat } from '../hooks/useEmeraldChat'
@@ -112,6 +112,7 @@ function DisplayScreen() {
   const timers = useTimers()
   const [now, setNow] = useState(() => new Date())
   const [chores, setChores] = useState<Chore[]>([])
+  const [shop, setShop] = useState<RewardShop | null>(null)
   const [meals, setMeals] = useState<Meal[]>([])
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [family, setFamily] = useState<FamilyMember[]>([])
@@ -131,6 +132,7 @@ function DisplayScreen() {
     const start = new Date(day); start.setHours(0, 0, 0, 0)
     const end = new Date(start); end.setDate(end.getDate() + 1)
     getChores().then(setChores).catch(() => {})
+    getRewards().then(setShop).catch(() => {})
     getEvents(localIso(start), localIso(end)).then(setEvents).catch(() => {})
     getFamily().then(setFamily).catch(() => {})
     getShopping().then(setShopping).catch(() => {})
@@ -178,12 +180,34 @@ function DisplayScreen() {
   const people = useMemo(() => byPerson(todays, family), [todays, family])
   const dinner = meals.find(m => m.meal_type === 'dinner')
 
+  const coins = useMemo(() => Object.fromEntries((shop?.balances || []).map(b => [b.name, b.coins])), [shop])
+  const refreshShop = () => getRewards().then(setShop).catch(() => {})
+
   async function tick(c: Chore) {
     setChores(cur => cur.map(x => (x.id === c.id ? { ...x, done_this_period: !c.done_this_period } : x)))
     try {
       const updated = c.done_this_period ? await uncompleteChore(c.id) : await completeChore(c.id, c.assigned_to || undefined)
       setChores(cur => cur.map(x => (x.id === c.id ? updated : x)))
+      if (c.coins) refreshShop()
     } catch (e) { toast.error(errorText(e)); load() }
+  }
+
+  async function step(c: Chore, i: number, done: boolean) {
+    const ticked = new Set(c.steps_done || []); if (done) ticked.add(i); else ticked.delete(i)
+    setChores(cur => cur.map(x => (x.id === c.id ? { ...x, steps_done: [...ticked] } : x)))
+    try {
+      const updated = await tickChoreStep(c.id, i, done, c.assigned_to || undefined)
+      setChores(cur => cur.map(x => (x.id === c.id ? updated : x)))
+      if (updated.done_this_period !== c.done_this_period && c.coins) refreshShop()
+    } catch (e) { toast.error(errorText(e)); load() }
+  }
+
+  async function ask(rewardId: number, memberId: number) {
+    try { const q = await askReward(rewardId, memberId); toast.success(`Asked for ${q.title}. A grown-up will say yes or no`); refreshShop() }
+    catch (e) { toast.error(errorText(e)); refreshShop() }
+  }
+  async function cancelAsk(requestId: number) {
+    try { await cancelReward(requestId); refreshShop() } catch (e) { toast.error(errorText(e)); refreshShop() }
   }
 
   const time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: !getUse24() })
@@ -211,7 +235,7 @@ function DisplayScreen() {
           <TodayCard events={events} now={now} dinner={dinner} dinnerRecipe={dinnerRecipe} rows={stage ? 4 : 6} />
           <VerseCard verse={verse} />
         </div>
-        <ChoresCard people={people} upcoming={upcoming} onOpen={name => setSheet({ kind: 'person', name })} />
+        <ChoresCard people={people} upcoming={upcoming} coins={coins} now={now} onOpen={name => setSheet({ kind: 'person', name })} />
         <div className="wall-col" style={{ gridTemplateRows: 'minmax(0, 1.25fr) minmax(0, 1fr)' }}>
           <ComingUpCard upcoming={upcoming} onOpen={() => setSheet({ kind: 'day' })} />
           <ShoppingCard lines={shopping} />
@@ -223,7 +247,7 @@ function DisplayScreen() {
           <CalendarDays aria-hidden /><span><b>The Day</b><small>week · countdowns</small></span>
         </button>
         <button type="button" className="wall-door" onClick={() => setSheet({ kind: 'family' })}>
-          <Heart aria-hidden /><span><b>Family</b><small>everyone's chores</small></span>
+          <Heart aria-hidden /><span><b>Family</b><small>chores · coins</small></span>
         </button>
         <button type="button" className="wall-door emerald" onClick={() => openPanel()}>
           <EmeraldMark size={0} className="!h-[1.9em] !w-[1.9em]" /><span><b>Ask Emerald</b><small>talk or type</small></span>
@@ -238,7 +262,10 @@ function DisplayScreen() {
       )}
 
       {sheet?.kind === 'timer' && <TimerSheet t={timers} onClose={close} />}
-      {sheet?.kind === 'person' && person && <PersonSheet person={person} onTick={tick} onClose={close} />}
+      {sheet?.kind === 'person' && person && (
+        <PersonSheet person={person} now={now} onTick={tick} onStep={step} shop={shop}
+          balance={shop?.balances.find(b => b.name === person.name)} onAsk={ask} onCancel={cancelAsk} onClose={close} />
+      )}
       {sheet?.kind === 'day' && <DayView upcoming={upcoming} onClose={close} onChanged={() => getUpcoming().then(setUpcoming).catch(() => {})} />}
       {sheet?.kind === 'family' && <FamilyView people={people} onClose={close} onOpen={name => setSheet({ kind: 'person', name })} />}
       {saver && (
