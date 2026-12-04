@@ -548,3 +548,13 @@ class MemoryVerse(Base):
     last_rating = Column(String(10), nullable=True)     # again | almost | good | easy
     last_reviewed_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class FamilyNote(Base):
+    """A hand-drawn family note (the yellow slip on the kitchen wall). The newest one is the one showing."""
+    __tablename__ = "family_notes"
+
+    id = Column(Integer, primary_key=True)
+    strokes = Column(JSON, nullable=False)              # [{"c": "#25282D", "w": 8, "p": [[x, y], ...]}] on a 1600x900 page
+    created_by = Column(String(100), nullable=True)     # who wrote it ("Mom", or "Kitchen" from the wall)
+    created_at = Column(DateTime, default=datetime.utcnow)

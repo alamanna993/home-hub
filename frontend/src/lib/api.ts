@@ -637,3 +637,13 @@ export const testMyCalendar = (id: number) => api.post<MyCalendar>(`/me/calendar
 export const removeMyCalendar = (id: number) => api.delete(`/me/calendars/${id}`).then(r => r.data)
 export const getMyEvents = (start: string, end: string) =>
   api.get<CalendarEvent[]>('/me/events', { params: { start, end } }).then(r => r.data)
+
+// ---- Family note board ----
+export interface NoteStroke { c: string; w: number; p: [number, number][] }
+export interface FamilyNote { id: number; created_by?: string | null; created_at?: string | null; width: number; height: number; strokes: NoteStroke[] }
+
+export const getCurrentNote = () => api.get<{ note: FamilyNote | null }>('/notes/current').then(r => r.data.note)
+export const getRecentNotes = () => api.get<FamilyNote[]>('/notes/').then(r => r.data)
+export const postNote = (strokes: NoteStroke[]) => api.post<FamilyNote>('/notes/', { strokes }).then(r => r.data)
+export const noteAgain = (id: number) => api.post<FamilyNote>(`/notes/${id}/again`, {}).then(r => r.data)
+export const deleteNote = (id: number) => api.delete(`/notes/${id}`).then(r => r.data)

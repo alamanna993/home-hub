@@ -29,6 +29,7 @@ const Meals = lazy(() => import('./pages/Meals'))
 const Recipes = lazy(() => import('./pages/Recipes'))
 const Chores = lazy(() => import('./pages/Chores'))
 const Verses = lazy(() => import('./pages/Verses'))
+const Notes = lazy(() => import('./pages/Notes'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Shopping = lazy(() => import('./pages/Shopping'))
 const Diary = lazy(() => import('./pages/Diary'))
@@ -73,6 +74,7 @@ function AppLayout() {
               <Route path="/recipes/*" element={<Recipes />} />
               <Route path="/chores" element={<Chores />} />
               <Route path="/verses" element={<Verses />} />
+              <Route path="/notes" element={<Notes />} />
               <Route path="/diary/*" element={<Diary />} />
               <Route path="/chat" element={<Chat />} />
               <Route path="/more" element={<More />} />

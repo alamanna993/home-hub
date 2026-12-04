@@ -208,3 +208,12 @@ button.wall-card { cursor: pointer; }
   border-top: 1px solid rgb(var(--line)); background: none; color: rgb(var(--ink)); font: inherit; font-size: 0.85em; text-align: left; cursor: pointer; }
 .wall-memory .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wall-memory .n { flex: none; border-radius: 999px; padding: 0.1em 0.7em; background: rgb(var(--honey) / 0.18); font-weight: 700; }
+
+/* the family note: a yellow slip */
+.wall-slip { background: #FFF6C8; border-color: #EADFA4; color: #3b3418; transform: rotate(-1deg); cursor: pointer; font: inherit; text-align: left; }
+.wall-slip .wall-ctitle, .wall-slip .wall-ctitle span { color: #7a6a2a; }
+.wall-slip-canvas { flex: 1; min-height: 0; width: 100%; }
+.wall-stacked .wall-slip-canvas { aspect-ratio: 16 / 9; flex: none; }
+.wall-slip-big { background: #FFF6C8; border-radius: 0.8em; border: 1px solid #EADFA4; padding: 0.4em; }
+.wall-note-board { height: 23em; width: auto; max-width: 100%; justify-self: center; }
+.wall-stacked .wall-note-board { height: auto; width: 100%; }

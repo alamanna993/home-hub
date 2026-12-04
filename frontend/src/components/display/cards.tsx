@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import {
   createCountdown, deleteCountdown, errorText, getEvents, mediaUrl,
-  type CalendarEvent, type Chore, type CoinBalance, type DailyVerse, type FamilyMember, type Meal, type MemoryFamily, type Recipe, type RewardShop,
+  type CalendarEvent, type Chore, type CoinBalance, type DailyVerse, type FamilyMember, type FamilyNote, type NoteStroke, type Meal, type MemoryFamily, type Recipe, type RewardShop,
   type ShoppingLine, type Upcoming, type Weather,
 } from '../../lib/api'
 import { PARTS, PART_LABEL, coinWord, partNow } from '../../lib/chores'
@@ -14,6 +14,7 @@ import PersonAvatar from '../PersonAvatar'
 import { formatTime, getUse24, localIso } from '../../lib/time'
 import { WallSheet } from './WallSheet'
 import MemoryStudy from '../MemoryStudy'
+import NoteBoard, { NotePreview, noteAge } from '../NoteBoard'
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const hhmm = (iso: string) => formatTime(iso.slice(11, 16), getUse24())
@@ -440,6 +441,46 @@ export function MemorySheet({ memory, onChanged, onClose }: { memory: MemoryFami
           }} />
         ) : (
           <p className="wall-empty">{p.verses.length ? 'All done for today. Well done!' : 'No verses yet. Add some on the Verses page.'}</p>
+        )}
+      </div>
+    </WallSheet>
+  )
+}
+
+/** The family note, as a yellow slip on the wall. */
+export function NoteCard({ note, onOpen }: { note: FamilyNote; onOpen: () => void }) {
+  const from = [note.created_by && `from ${note.created_by}`, noteAge(note.created_at)].filter(Boolean).join(' · ')
+  return (
+    <button type="button" className="wall-card wall-slip" onClick={onOpen} aria-label={`The family note${from ? `, ${from}` : ''}. Open it`}>
+      <h2 className="wall-ctitle">The note <span>{from}</span></h2>
+      <NotePreview strokes={note.strokes} className="wall-slip-canvas" />
+    </button>
+  )
+}
+
+/** Read the note big, or draw a new one (or add to it) with a finger. */
+export function NoteSheet({ note, onSave, onClose }: {
+  note: FamilyNote | null; onSave: (strokes: NoteStroke[]) => Promise<void>; onClose: () => void
+}) {
+  const [mode, setMode] = useState<'view' | 'new' | 'add'>(note ? 'view' : 'new')
+  const [saving, setSaving] = useState(false)
+  async function save(strokes: NoteStroke[]) {
+    setSaving(true)
+    try { await onSave(strokes); onClose() } catch (e) { toast.error(errorText(e)) } finally { setSaving(false) }
+  }
+  const actions = note && mode === 'view' ? <>
+    <button type="button" className="wall-pillbtn" onClick={() => setMode('add')}>Add to it</button>
+    <button type="button" className="wall-pillbtn emerald" onClick={() => setMode('new')}>New note</button>
+  </> : note ? <button type="button" className="wall-pillbtn" onClick={() => setMode('view')}>Back</button> : undefined
+  return (
+    <WallSheet title={mode === 'view' ? 'The family note' : mode === 'add' ? 'Add to the note' : 'New note'} wide actions={actions} onClose={onClose}>
+      <div className="wall-scroll">
+        {mode === 'view' && note ? <>
+          <div className="wall-slip-big"><NotePreview strokes={note.strokes} className="aspect-video w-full" /></div>
+          <p style={{ color: 'rgb(var(--muted))', fontSize: '0.85em' }}>{[note.created_by && `From ${note.created_by}`, noteAge(note.created_at)].filter(Boolean).join(' · ')}</p>
+        </> : (
+          <NoteBoard key={mode} initial={mode === 'add' && note ? note.strokes : []} onSave={save} saving={saving}
+            canvasClassName="wall-note-board" />
         )}
       </div>
     </WallSheet>

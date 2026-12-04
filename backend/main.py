@@ -2,7 +2,7 @@ from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base, settings as app_settings
 from routers import items, locations, categories, chat, calendar, meals, chores, family, recipes, media, shopping, diary
-from routers import msgraph_router, scripture, display, me, rewards, memory
+from routers import msgraph_router, scripture, display, me, rewards, memory, notes
 from routers import auth as auth_router
 from routers import settings as settings_router
 from models import Category, Location, User, Setting
@@ -47,8 +47,9 @@ app.include_router(calendar.router, dependencies=[Depends(get_current_user)])
 app.include_router(meals.router, dependencies=[Depends(get_current_user)])
 app.include_router(chores.router, dependencies=[Depends(get_current_user)])
 app.include_router(family.router, dependencies=[Depends(get_current_user)])
-app.include_router(rewards.router, dependencies=[Depends(get_current_user)])
-app.include_router(memory.router, dependencies=[Depends(get_current_user)])   # memory verses   # the reward shop; grown-up steps guard themselves
+app.include_router(rewards.router, dependencies=[Depends(get_current_user)])   # the reward shop; grown-up steps guard themselves
+app.include_router(memory.router, dependencies=[Depends(get_current_user)])   # memory verses
+app.include_router(notes.router, dependencies=[Depends(get_current_user)])   # the family note board
 app.include_router(recipes.router, dependencies=[Depends(get_current_user)])
 app.include_router(shopping.router, dependencies=[Depends(get_current_user)])
 app.include_router(diary.router)  # private per person; guards itself (the bot's key is refused)

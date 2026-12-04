@@ -5,8 +5,8 @@ import {
   CalendarPlus, Check, ChevronRight, Droplet, Dumbbell, Hourglass, Plus, Scale, ShoppingCart, UtensilsCrossed, Users,
 } from 'lucide-react'
 import {
-  completeChore, errorText, getMeToday, getMeals, getPeopleToPick, getShopping, linkMe, uncompleteChore,
-  type Chore, type Meal, type MeToday, type MyEvent, type PersonToPick,
+  completeChore, errorText, getCurrentNote, getMeToday, getMeals, getPeopleToPick, getShopping, linkMe, uncompleteChore,
+  type Chore, type FamilyNote, type Meal, type MeToday, type MyEvent, type PersonToPick,
 } from '../lib/api'
 import {
   addWater, addWeight, parseWeight, showWater, showWeight, startFast, stopFast, todayYmd, weightUnit, type Meal as DiaryMeal,
@@ -16,6 +16,7 @@ import { CalorieRing } from '../components/diary/charts'
 import FoodSheet from '../components/diary/FoodSheet'
 import WorkoutSheet from '../components/diary/WorkoutSheet'
 import DailyVerse from '../components/DailyVerse'
+import { NotePreview, PAPER, noteAge } from '../components/NoteBoard'
 import PersonAvatar from '../components/PersonAvatar'
 import { useAuth } from '../hooks/useAuth'
 import { formatTime, getUse24 } from '../lib/time'
@@ -32,6 +33,7 @@ export default function Me() {
   const [error, setError] = useState('')
   const [dinner, setDinner] = useState<Meal | null>(null)
   const [shopping, setShopping] = useState<number | null>(null)
+  const [note, setNote] = useState<FamilyNote | null>(null)
   const [food, setFood] = useState(false)
   const [workout, setWorkout] = useState(false)
   const [weighing, setWeighing] = useState(false)
@@ -42,6 +44,7 @@ export default function Me() {
     const t = todayYmd()
     getMeals(t, t).then(m => setDinner(m.find(x => x.meal_type === 'dinner') ?? null)).catch(() => {})
     getShopping().then(s => setShopping(s.filter(l => !l.checked).length)).catch(() => {})
+    getCurrentNote().then(setNote).catch(() => {})
   }, [])
   useEffect(() => { load() }, [load])
 
@@ -148,6 +151,16 @@ export default function Me() {
             <span className="block text-sm font-normal text-muted">Say yes or not now on the Chores page</span>
           </span>
           <ChevronRight size={20} aria-hidden className="text-muted" />
+        </Link>
+      )}
+
+      {/* The family note on the kitchen wall, while it's fresh (3 days) */}
+      {note && note.created_at && Date.now() - new Date(note.created_at + (note.created_at.endsWith('Z') ? '' : 'Z')).getTime() < 3 * 86_400_000 && (
+        <Link to="/notes" aria-label="The family note. Open notes" className="block rotate-[-0.6deg] overflow-hidden rounded-panel border border-[#EADFA4] p-3" style={{ background: PAPER }}>
+          <span className="flex items-baseline justify-between text-sm font-semibold uppercase tracking-wide text-[#7a6a2a]">
+            The note <span className="text-sm font-medium normal-case tracking-normal">{[note.created_by && `from ${note.created_by}`, noteAge(note.created_at)].filter(Boolean).join(' · ')}</span>
+          </span>
+          <NotePreview strokes={note.strokes} className="mt-1 aspect-video w-full" />
         </Link>
       )}
 
