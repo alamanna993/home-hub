@@ -531,3 +531,20 @@ class UserCalendar(Base):
     last_ok_at = Column(DateTime, nullable=True)
     last_error = Column(String(300), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MemoryVerse(Base):
+    """A verse one person is learning by heart. Reviews space out as it sticks (spaced repetition)."""
+    __tablename__ = "memory_verses"
+
+    id = Column(Integer, primary_key=True)
+    member_id = Column(Integer, ForeignKey("family_members.id", ondelete="CASCADE"), nullable=False)
+    reference = Column(String(120), nullable=False)     # as the Bible gives it back: "Psalms 119:105"
+    version = Column(String(20), nullable=False)
+    text = Column(Text, nullable=False)                 # kept, so studying never needs the lookup again
+    interval_days = Column(Integer, default=0)          # gap before the next review; 0 = still learning
+    due = Column(Date, nullable=False)
+    reviews = Column(Integer, default=0)
+    last_rating = Column(String(10), nullable=True)     # again | almost | good | easy
+    last_reviewed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)

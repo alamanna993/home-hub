@@ -297,6 +297,9 @@ async def my_today(db: Session = Depends(get_db), user: User = Depends(me_user))
         return out
     from models import RewardRequest
     out["rewards_waiting"] = db.query(RewardRequest).filter(RewardRequest.status == "waiting").count()
+    if m:
+        from models import MemoryVerse
+        out["verses_due"] = db.query(MemoryVerse).filter(MemoryVerse.member_id == m.id, MemoryVerse.due <= date.today()).count()
     today = date.today()
     start = datetime(today.year, today.month, today.day)
     end = start + timedelta(days=7)

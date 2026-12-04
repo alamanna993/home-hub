@@ -6,13 +6,14 @@ import {
 } from 'lucide-react'
 import {
   createCountdown, deleteCountdown, errorText, getEvents, mediaUrl,
-  type CalendarEvent, type Chore, type CoinBalance, type DailyVerse, type FamilyMember, type Meal, type Recipe, type RewardShop,
+  type CalendarEvent, type Chore, type CoinBalance, type DailyVerse, type FamilyMember, type Meal, type MemoryFamily, type Recipe, type RewardShop,
   type ShoppingLine, type Upcoming, type Weather,
 } from '../../lib/api'
 import { PARTS, PART_LABEL, coinWord, partNow } from '../../lib/chores'
 import PersonAvatar from '../PersonAvatar'
 import { formatTime, getUse24, localIso } from '../../lib/time'
 import { WallSheet } from './WallSheet'
+import MemoryStudy from '../MemoryStudy'
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const hhmm = (iso: string) => formatTime(iso.slice(11, 16), getUse24())
@@ -367,7 +368,24 @@ export function ShoppingCard({ lines }: { lines: ShoppingLine[] }) {
   )
 }
 
-export function VerseCard({ verse }: { verse: DailyVerse | null }) {
+function MemoryLine({ memory, onOpen }: { memory?: MemoryFamily | null; onOpen?: () => void }) {
+  if (!memory?.available || !onOpen) return null
+  const due = memory.people.reduce((n, p) => n + p.due, 0)
+  const started = memory.people.some(p => p.verses.length)
+  if (!memory.week && !started) return null
+  const w = memory.week
+  return (
+    <button type="button" className="wall-memory" onClick={onOpen}>
+      <span aria-hidden>📖</span>
+      <span className="t">
+        {w ? <>Memory verse: <b>{w.reference}</b>{w.learning ? ` · ${w.learned ?? 0} of ${w.learning} know it` : ''}</> : <>Memory verses</>}
+      </span>
+      {due > 0 && <span className="n">{due} to practise</span>}
+    </button>
+  )
+}
+
+export function VerseCard({ verse, memory, onMemory }: { verse: DailyVerse | null; memory?: MemoryFamily | null; onMemory?: () => void }) {
   if (!verse?.available || !verse.verses?.length) return (
     <section className="wall-card"><h2 className="wall-ctitle">Verse</h2><p className="wall-empty">No Bible on this server</p></section>
   )
@@ -376,7 +394,55 @@ export function VerseCard({ verse }: { verse: DailyVerse | null }) {
       <h2 id="w-verse" className="wall-ctitle">Verse of the day <span>{verse.chosen || verse.version}</span></h2>
       <blockquote className="wall-verse" style={{ margin: 0 }}>{verse.verses.map(v => v.text).join(' ')}</blockquote>
       <p className="wall-verse-ref">{verse.reference}</p>
+      <MemoryLine memory={memory} onOpen={onMemory} />
     </section>
+  )
+}
+
+/** Memory verses on the wall: pick who's practising, then go through what's due today. */
+export function MemorySheet({ memory, onChanged, onClose }: { memory: MemoryFamily; onChanged: () => void; onClose: () => void }) {
+  const [who, setWho] = useState<number | null>(null)
+  const [done, setDone] = useState<number[]>([])
+  const [later, setLater] = useState<number[]>([])
+  const p = memory.people.find(x => x.member_id === who)
+  const queue = (p?.verses ?? []).filter(v => v.is_due && !done.includes(v.id))
+    .sort((a, b) => later.indexOf(a.id) - later.indexOf(b.id))
+  const head = p ? <PersonAvatar name={p.name} icon={p.icon ?? undefined} photo={p.photo_url} size={0} className="!h-[3em] !w-[3em] !text-[1.6em]" /> : null
+  return (
+    <WallSheet title={p ? `${p.name}'s verses` : 'Memory verses'} head={head} onClose={onClose}
+      actions={p ? <button type="button" className="wall-pillbtn" onClick={() => { setWho(null); setDone([]); setLater([]) }}>Everyone</button> : undefined}>
+      <div className="wall-scroll">
+        {!p ? <>
+          {memory.week && (
+            <div style={{ display: 'grid', gap: '0.3em' }}>
+              <p className="wall-sub">Verse of the week</p>
+              <blockquote className="wall-verse" style={{ margin: 0 }}>{memory.week.text}</blockquote>
+              <p className="wall-verse-ref" style={{ marginTop: 0 }}>{memory.week.reference}</p>
+            </div>
+          )}
+          <p className="wall-sub">Who's practising?</p>
+          <div className="wall-shop-grid">
+            {memory.people.map(x => (
+              <button key={x.member_id} type="button" className="wall-prize" style={{ cursor: 'pointer', font: 'inherit', color: 'inherit' }}
+                onClick={() => setWho(x.member_id)}>
+                <PersonAvatar name={x.name} icon={x.icon ?? undefined} photo={x.photo_url} size={0} className="!h-[2.6em] !w-[2.6em] !text-[1.4em]" />
+                <b>{x.name}</b>
+                <span style={{ color: 'rgb(var(--muted))', fontSize: '0.85em' }}>
+                  {x.due ? `${x.due} to practise` : x.verses.length ? 'All caught up' : 'No verses yet'}
+                </span>
+              </button>
+            ))}
+          </div>
+        </> : queue.length ? (
+          <MemoryStudy verse={queue[0]} who={`${queue.length} to practise`} onRated={v => {
+            if (v.is_due) setLater(l => [...l.filter(x => x !== v.id), v.id]); else setDone(d => [...d, v.id])
+            onChanged()
+          }} />
+        ) : (
+          <p className="wall-empty">{p.verses.length ? 'All done for today. Well done!' : 'No verses yet. Add some on the Verses page.'}</p>
+        )}
+      </div>
+    </WallSheet>
   )
 }
 

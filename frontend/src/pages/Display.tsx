@@ -4,8 +4,8 @@ import toast from 'react-hot-toast'
 import { CalendarDays, Heart, ShoppingCart, Timer, X } from 'lucide-react'
 import {
   completeChore, errorText, getChores, getDailyVerse, getDisplayConfig, getEvents, getFamily, getMeals, getRecipe, getShopping,
-  getUpcoming, getWeather, uncompleteChore, getRewards, askReward, cancelReward, tickChoreStep,
-  type RewardShop, type CalendarEvent, type Chore, type DailyVerse, type DisplayConfig, type FamilyMember, type Meal, type Recipe,
+  getUpcoming, getWeather, uncompleteChore, getRewards, askReward, cancelReward, tickChoreStep, getMemory,
+  type RewardShop, type MemoryFamily, type CalendarEvent, type Chore, type DailyVerse, type DisplayConfig, type FamilyMember, type Meal, type Recipe,
   type ShoppingLine, type Upcoming, type Weather,
 } from '../lib/api'
 import { EmeraldChatProvider, useEmeraldChat } from '../hooks/useEmeraldChat'
@@ -14,7 +14,7 @@ import { EmeraldMark } from '../components/EmeraldMark'
 import { cn } from '../lib/utils'
 import { getUse24, localIso } from '../lib/time'
 import {
-  ChoresCard, ComingUpCard, DayView, FamilyView, PersonSheet, ShoppingCard, TodayCard, VerseCard, WeatherNow, byPerson, choresToday, ymd,
+  ChoresCard, ComingUpCard, DayView, FamilyView, MemorySheet, PersonSheet, ShoppingCard, TodayCard, VerseCard, WeatherNow, byPerson, choresToday, ymd,
 } from '../components/display/cards'
 import { TimerBanner, TimerChips, TimerSheet, unlockSound, useTimers } from '../components/display/timers'
 import Screensaver from '../components/display/Screensaver'
@@ -103,7 +103,7 @@ export default function Display() {
   )
 }
 
-type Sheet = null | { kind: 'timer' } | { kind: 'person'; name: string } | { kind: 'day' } | { kind: 'family' }
+type Sheet = null | { kind: 'memory' } | { kind: 'timer' } | { kind: 'person'; name: string } | { kind: 'day' } | { kind: 'family' }
 
 function DisplayScreen() {
   const { openPanel } = useEmeraldChat()
@@ -113,6 +113,7 @@ function DisplayScreen() {
   const [now, setNow] = useState(() => new Date())
   const [chores, setChores] = useState<Chore[]>([])
   const [shop, setShop] = useState<RewardShop | null>(null)
+  const [memory, setMemory] = useState<MemoryFamily | null>(null)
   const [meals, setMeals] = useState<Meal[]>([])
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [family, setFamily] = useState<FamilyMember[]>([])
@@ -133,6 +134,7 @@ function DisplayScreen() {
     const end = new Date(start); end.setDate(end.getDate() + 1)
     getChores().then(setChores).catch(() => {})
     getRewards().then(setShop).catch(() => {})
+    getMemory().then(setMemory).catch(() => {})
     getEvents(localIso(start), localIso(end)).then(setEvents).catch(() => {})
     getFamily().then(setFamily).catch(() => {})
     getShopping().then(setShopping).catch(() => {})
@@ -233,7 +235,7 @@ function DisplayScreen() {
       <div className="wall-grid">
         <div className="wall-col" style={{ gridTemplateRows: 'minmax(0, 1.3fr) minmax(0, 1fr)' }}>
           <TodayCard events={events} now={now} dinner={dinner} dinnerRecipe={dinnerRecipe} rows={stage ? 4 : 6} />
-          <VerseCard verse={verse} />
+          <VerseCard verse={verse} memory={memory} onMemory={() => setSheet({ kind: 'memory' })} />
         </div>
         <ChoresCard people={people} upcoming={upcoming} coins={coins} now={now} onOpen={name => setSheet({ kind: 'person', name })} />
         <div className="wall-col" style={{ gridTemplateRows: 'minmax(0, 1.25fr) minmax(0, 1fr)' }}>
@@ -262,6 +264,9 @@ function DisplayScreen() {
       )}
 
       {sheet?.kind === 'timer' && <TimerSheet t={timers} onClose={close} />}
+      {sheet?.kind === 'memory' && memory && (
+        <MemorySheet memory={memory} onClose={close} onChanged={() => getMemory().then(setMemory).catch(() => {})} />
+      )}
       {sheet?.kind === 'person' && person && (
         <PersonSheet person={person} now={now} onTick={tick} onStep={step} shop={shop}
           balance={shop?.balances.find(b => b.name === person.name)} onAsk={ask} onCancel={cancelAsk} onClose={close} />

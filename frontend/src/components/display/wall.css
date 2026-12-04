@@ -202,3 +202,9 @@ button.wall-card { cursor: pointer; }
 .wall-stacked .wall-sheet-head h2 { flex: 1 1 0; }
 .wall-stacked .wall-sheet-actions { order: 3; width: 100%; margin-left: 0; }
 .wall-stacked .wall-x.after { margin-left: auto; }
+
+/* memory verses */
+.wall-memory { margin-top: 0.4em; display: flex; align-items: center; gap: 0.5em; width: 100%; padding: 0.55em 0 0; border: 0;
+  border-top: 1px solid rgb(var(--line)); background: none; color: rgb(var(--ink)); font: inherit; font-size: 0.85em; text-align: left; cursor: pointer; }
+.wall-memory .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wall-memory .n { flex: none; border-radius: 999px; padding: 0.1em 0.7em; background: rgb(var(--honey) / 0.18); font-weight: 700; }

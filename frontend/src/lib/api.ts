@@ -509,6 +509,30 @@ export interface BibleVersions { available: boolean; versions: { code: string; n
 export const getDailyVerse = (version?: string) =>
   api.get<DailyVerse>('/bible/daily', { params: version ? { version } : undefined }).then(r => r.data)
 export const getBibleVersions = () => api.get<BibleVersions>('/bible/versions').then(r => r.data)
+
+// ---- Memory verses ----
+export type MemoryRating = 'again' | 'almost' | 'good' | 'easy'
+export interface MemoryVerse {
+  id: number; member_id: number; reference: string; version: string; text: string
+  interval_days: number; due: string; is_due: boolean; reviews: number; learned: boolean
+  last_rating?: MemoryRating | null; gaps: Record<MemoryRating, number>
+}
+export interface MemoryPerson {
+  member_id: number; name: string; icon?: string | null; photo_url?: string | null; color?: string | null
+  verses: MemoryVerse[]; due: number; learned: number
+}
+export interface MemoryWeek { reference: string; version: string; text: string; since: string; learning?: number; learned?: number }
+export interface MemoryFamily { people: MemoryPerson[]; week: MemoryWeek | null; me: number | null; available: boolean; can_set_week: boolean }
+
+export const getMemory = () => api.get<MemoryFamily>('/memory/').then(r => r.data)
+export const addMemoryVerse = (member_id: number, reference: string, version?: string) =>
+  api.post<MemoryVerse>('/memory/', { member_id, reference, version: version || undefined }).then(r => r.data)
+export const removeMemoryVerse = (id: number) => api.delete(`/memory/${id}`).then(r => r.data)
+export const reviewMemoryVerse = (id: number, rating: MemoryRating) =>
+  api.post<MemoryVerse>(`/memory/${id}/review`, { rating }).then(r => r.data)
+export const setMemoryWeek = (reference: string, version: string | undefined, add_for: number[]) =>
+  api.put<{ week: MemoryWeek; added_for: string[] }>('/memory/week', { reference, version: version || undefined, add_for }).then(r => r.data)
+export const clearMemoryWeek = () => api.delete('/memory/week').then(r => r.data)
 export const setBibleVersion = (version: string) => api.put<{ chosen: string }>('/bible/version', { version }).then(r => r.data)
 export const getShopping = () => api.get<ShoppingLine[]>('/shopping/').then(r => r.data)
 export const getShoppingSuggestions = () => api.get<ShoppingSuggestion[]>('/shopping/suggestions').then(r => r.data)
@@ -591,7 +615,7 @@ export interface MeToday {
   member: { id: number; name: string; icon?: string | null; color?: string | null; photo_url?: string | null } | null
   family_view?: boolean; needs_setup?: boolean
   diary?: MyDiaryToday | null
-  events?: MyEvent[]; calendars?: number; chores?: Chore[]; rewards_waiting?: number
+  events?: MyEvent[]; calendars?: number; chores?: Chore[]; rewards_waiting?: number; verses_due?: number
 }
 export interface PersonToPick { id: number; name: string; icon?: string | null; photo_url?: string | null; free: boolean }
 export interface MyCalendar {

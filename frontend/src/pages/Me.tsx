@@ -127,6 +127,18 @@ export default function Me() {
       {/* My chores */}
       {data?.member && <MyChores chores={data.chores ?? []} who={data.member.name} onChanged={load} />}
 
+      {/* Memory verses to practise today */}
+      {!!data?.verses_due && (
+        <Link to="/verses" className="flex min-h-16 items-center gap-3 rounded-panel border border-line bg-surface px-4 py-3">
+          <span className="text-2xl" aria-hidden>📖</span>
+          <span className="min-w-0 flex-1 text-lg font-semibold text-ink">
+            {data.verses_due === 1 ? 'A memory verse to practise' : `${data.verses_due} memory verses to practise`}
+            <span className="block text-sm font-normal text-muted">A minute or two keeps them fresh</span>
+          </span>
+          <ChevronRight size={20} aria-hidden className="text-muted" />
+        </Link>
+      )}
+
       {/* Reward requests from the kitchen wall */}
       {!!data?.rewards_waiting && (
         <Link to="/chores" className="flex min-h-16 items-center gap-3 rounded-panel border border-honey/40 bg-honey/10 px-4 py-3">

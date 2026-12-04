@@ -119,13 +119,15 @@ WALL_TOOLS = [   # the kitchen wall: timers, countdowns and the weather it shows
           "they're in) for a day or a few days. Private: only for the person you're talking with.",
           {"date": _S("first day, YYYY-MM-DD (default today)"), "days": _I("how many days (default 1, max 14)")}),
     _tool("weather_now", "The weather at home right now and today's high and low (what the kitchen wall shows).", {}),
+    _tool("memory_verses", "The family's memory verses: the verse of the week, and who has verses to practise today "
+          "and how many they've learned. Give 'person' to ask about one person.", {"person": _S("a family member's name")}),
 ]
 WALL_NAMES = {t["function"]["name"] for t in WALL_TOOLS}
 EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS + BIBLE_TOOLS + WALL_TOOLS
 EXTRA_NAMES = {t["function"]["name"] for t in EXTRA_TOOLS}
 READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary", "diary_summary",
              "diary_health_calc", "diary_food_lookup", "bible_lookup", "bible_search",
-             "list_timers", "countdowns", "weather_now", "my_calendar"}
+             "list_timers", "countdowns", "weather_now", "my_calendar", "memory_verses"}
 
 
 def _as_list(value) -> list[str]:
@@ -592,6 +594,30 @@ async def wall_tool(name: str, args: dict, db, source: str) -> str:
         except ValueError as e:
             return str(e)
         return f"Added '{c.title}' to the wall: {(c.day - date.today()).days} days to go."
+    if name == "memory_verses":
+        from datetime import date as _date
+        from models import MemoryVerse
+        from routers.memory import LEARNED_DAYS, week
+        who = (args.get("person") or "").strip().lower()
+        today = _date.today()
+        lines = []
+        w = week(db)
+        if w and not who:
+            lines.append(f"Verse of the week: {w['reference']} ({w['version']}): {w['text']}")
+        for m in db.query(FamilyMember).order_by(FamilyMember.name).all():
+            if who and who not in m.name.lower():
+                continue
+            vs = db.query(MemoryVerse).filter(MemoryVerse.member_id == m.id).all()
+            if not vs:
+                if who:
+                    lines.append(f"{m.name} isn't learning any verses yet.")
+                continue
+            due = [v.reference for v in vs if v.due <= today]
+            learned = sum(1 for v in vs if (v.interval_days or 0) >= LEARNED_DAYS)
+            lines.append(f"{m.name}: {len(vs)} verse{'' if len(vs) == 1 else 's'}, {learned} learned, "
+                         + (f"to practise today: {', '.join(due)}" if due else "nothing due today"))
+        return "\n".join(lines) or "Nobody is learning memory verses yet. They're added on the Verses page."
+
     if name == "countdowns":
         import countdowns as cd
         what = (args.get("what") or "").strip().lower()
