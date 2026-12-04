@@ -342,7 +342,7 @@ BIBLE_RE = re.compile(
 WALL_RE = re.compile(
     r"\btimers?\b|\bcount ?downs?\b|\bdays? (?:until|till|til|to go)\b|\bhow (?:long|many days) (?:until|till|til|before)\b"
     r"|\bweather\b|\bforecast\b|\btemperature outside\b|\b(?:is it|will it) (?:going to )?(?:rain|snow)\b"
-    r"|\bmy (?:own )?(?:calendar|schedule)\b|\bam i (?:free|busy)\b|\bmemory verses?\b|\bverse of the week\b", re.I)
+    r"|\bmy (?:own )?(?:calendar|schedule)\b|\bam i (?:free|busy)\b|\bmemory verses?\b|\bverse of the week\b|\bcoins?\b|\breward(?:s| shop)\b", re.I)
 
 
 def is_bible_request(text: str) -> bool:

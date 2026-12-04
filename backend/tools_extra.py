@@ -119,6 +119,9 @@ WALL_TOOLS = [   # the kitchen wall: timers, countdowns and the weather it shows
           "they're in) for a day or a few days. Private: only for the person you're talking with.",
           {"date": _S("first day, YYYY-MM-DD (default today)"), "days": _I("how many days (default 1, max 14)")}),
     _tool("weather_now", "The weather at home right now and today's high and low (what the kitchen wall shows).", {}),
+    _tool("chore_coins", "Chore coins and the family reward shop: how many coins each person has, the rewards and "
+          "what they cost, and requests waiting for a grown-up. Give 'person' to ask about one person.",
+          {"person": _S("a family member's name")}),
     _tool("memory_verses", "The family's memory verses: the verse of the week, and who has verses to practise today "
           "and how many they've learned. Give 'person' to ask about one person.", {"person": _S("a family member's name")}),
 ]
@@ -127,7 +130,7 @@ EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS + BIBLE_TOOLS + WALL_TOOLS
 EXTRA_NAMES = {t["function"]["name"] for t in EXTRA_TOOLS}
 READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary", "diary_summary",
              "diary_health_calc", "diary_food_lookup", "bible_lookup", "bible_search",
-             "list_timers", "countdowns", "weather_now", "my_calendar", "memory_verses"}
+             "list_timers", "countdowns", "weather_now", "my_calendar", "memory_verses", "chore_coins"}
 
 
 def _as_list(value) -> list[str]:
@@ -594,6 +597,42 @@ async def wall_tool(name: str, args: dict, db, source: str) -> str:
         except ValueError as e:
             return str(e)
         return f"Added '{c.title}' to the wall: {(c.day - date.today()).days} days to go."
+    if name == "chore_coins":
+        from models import Reward, RewardRequest
+        from routers.rewards import balance
+        who = (args.get("person") or "").strip().lower()
+        earners = [m for m in db.query(FamilyMember).order_by(FamilyMember.name).all()
+                   if m.earns_coins and (not who or who in m.name.lower())]
+        if who and not earners:
+            m = next((m for m in db.query(FamilyMember).all() if who in m.name.lower()), None)
+            return f"{m.name} doesn't collect coins." if m else f"There's nobody called {args.get('person')} on the chore chart."
+        if not earners:
+            return "Nobody collects coins yet. Turn on 'Collects coins' for a person on the Chores page."
+        rewards = db.query(Reward).order_by(Reward.cost).all()
+        names = {m.id: m.name for m in db.query(FamilyMember).all()}
+        lines = []
+        asked = {(q.member_id, q.reward_id) for q in db.query(RewardRequest).filter(RewardRequest.status == "waiting").all()}
+        for m in earners:
+            have = balance(db, m)
+            line = f"{m.name}: {have} coin{'' if have == 1 else 's'}"
+            mine = [r for r in rewards if (m.id, r.id) not in asked]
+            if mine:
+                can = [r.title for r in mine if r.cost <= have]
+                nxt = next((r for r in mine if r.cost > have), None)
+                if can:
+                    line += f"; can afford: {', '.join(can)}"
+                if nxt:
+                    line += f"; {nxt.cost - have} more for {nxt.title}"
+            lines.append(line)
+        waiting = db.query(RewardRequest).filter(RewardRequest.status == "waiting").order_by(RewardRequest.created_at).all()
+        waiting = [q for q in waiting if not who or who in (names.get(q.member_id) or "").lower()]
+        if waiting:
+            lines.append("Waiting for a grown-up (answer on the Chores page): "
+                         + "; ".join(f"{names.get(q.member_id)} asked for {q.title} ({q.cost} coins)" for q in waiting))
+        if not who:
+            lines.append("Shop: " + ("; ".join(f"{r.title} {r.cost}" for r in rewards) if rewards else "empty"))
+        return "\n".join(lines)
+
     if name == "memory_verses":
         from datetime import date as _date
         from models import MemoryVerse
