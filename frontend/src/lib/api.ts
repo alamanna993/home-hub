@@ -647,3 +647,29 @@ export const getRecentNotes = () => api.get<FamilyNote[]>('/notes/').then(r => r
 export const postNote = (strokes: NoteStroke[]) => api.post<FamilyNote>('/notes/', { strokes }).then(r => r.data)
 export const noteAgain = (id: number) => api.post<FamilyNote>(`/notes/${id}/again`, {}).then(r => r.data)
 export const deleteNote = (id: number) => api.delete(`/notes/${id}`).then(r => r.data)
+
+// ---- Vitamins and medicine (private to each person) ----
+export type MedKind = 'vitamin' | 'medicine'
+export interface Medicine {
+  id: number; name: string; kind: MedKind; dose: string | null; times: string[]; days: number[]; note: string | null
+  remind: boolean; stock: number | null; per_dose: number; refill_at: number | null; paused: boolean; low: boolean
+  as_needed: boolean; last_taken: string | null
+}
+export interface MedDose {
+  medicine_id: number; name: string; kind: MedKind; dose: string | null; note: string | null; slot: string
+  status: 'taken' | 'skipped' | null; at: string | null; due: boolean; low: boolean
+}
+export interface MedsData { medicines: Medicine[]; today: MedDose[]; telegram_linked: boolean; diary_set_up: boolean }
+export type MedFields = Partial<Pick<Medicine, 'name' | 'kind' | 'dose' | 'times' | 'days' | 'note' | 'remind' | 'stock' | 'per_dose' | 'refill_at' | 'paused'>>
+export interface MedHistory { days: string[]; medicines: { id: number; name: string; as_needed: boolean; cells: { day: string; due: number; taken: number; skipped: number }[] }[] }
+
+export const getMeds = () => api.get<MedsData>('/meds/').then(r => r.data)
+export const addMed = (data: MedFields) => api.post<Medicine>('/meds/', data).then(r => r.data)
+export const editMed = (id: number, data: MedFields) => api.patch<Medicine>(`/meds/${id}`, data).then(r => r.data)
+export const removeMed = (id: number) => api.delete(`/meds/${id}`).then(r => r.data)
+/** A scheduled dose (slot) or an as-needed one (no slot = now) */
+export const takeMed = (id: number, slot?: string | null, status: 'taken' | 'skipped' = 'taken') =>
+  api.post<{ medicine: Medicine; today: MedDose[] }>(`/meds/${id}/dose`, { slot: slot || undefined, status }).then(r => r.data)
+export const undoMed = (id: number, slot: string) =>
+  api.delete<{ medicine: Medicine; today: MedDose[] }>(`/meds/${id}/dose`, { params: { slot } }).then(r => r.data)
+export const getMedHistory = (days = 14) => api.get<MedHistory>('/meds/history', { params: { days } }).then(r => r.data)

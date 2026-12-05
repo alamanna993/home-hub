@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronRight, LogOut, Monitor, Moon, Settings as SettingsIcon, Sun, UserCog } from 'lucide-react'
 import { Page, PageHeader } from '../components/ui'
-import { HOUSEHOLD, DISPLAY_ITEM, FAMILY_ITEM } from '../components/nav'
+import { DIARY, HOUSEHOLD, DISPLAY_ITEM, FAMILY_ITEM } from '../components/nav'
 import { useAuth } from '../hooks/useAuth'
 import { useTheme, type ThemePref } from '../hooks/useTheme'
 import { cn } from '../lib/utils'
@@ -17,7 +17,7 @@ export default function More() {
   const { username, isAdmin, logout, kind } = useAuth()
   const { pref, setPref } = useTheme()
   const navigate = useNavigate()
-  const rows = [...(kind === 'service' ? [] : [FAMILY_ITEM]), ...HOUSEHOLD, DISPLAY_ITEM, { to: '/account', label: 'Your account', icon: UserCog },
+  const rows = [...(kind === 'service' ? [] : [FAMILY_ITEM, ...DIARY.filter(i => i.to !== '/diary')]), ...HOUSEHOLD, DISPLAY_ITEM, { to: '/account', label: 'Your account', icon: UserCog },
     ...(isAdmin ? [{ to: '/settings', label: 'Settings', icon: SettingsIcon }] : [])]
 
   return (

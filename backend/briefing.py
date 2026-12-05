@@ -195,6 +195,12 @@ async def tick(db: Session) -> None:
         await diary_reminders(db)
     except Exception:  # noqa: BLE001 — a reminder problem must never stop the morning briefing
         logger.exception("Diary reminders failed")
+    try:
+        from routers import meds
+        await meds.send_reminders(db)     # each person's vitamins and medicine, to their own linked chat
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        logger.exception("Medicine reminders failed")
     if _setting(db, "briefing_enabled", "true") != "true":
         return
     now = datetime.now()

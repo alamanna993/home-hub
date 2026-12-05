@@ -333,6 +333,9 @@ DIARY_RE = re.compile(
     r"spin class|calories burned|burned calories|burn calories)\b"
     r"|\b\d+(\.\d+)?[\s-]*(mile|miles|km|k|minute|min)[\s-]+(run|jog|walk|hike|bike ride|ride|swim|workout)\b"
     r"|^\s*(i|we)\s+(just\s+)?(ate|had|drank|weigh(ed)?|am fasting)\b|\blog (my|a|the) (food|water|weight|breakfast|lunch|dinner|snack)\b", re.I)
+MEDS_RE = re.compile(
+    r"\b(vitamins?|supplements?|medicines?|medication|meds|pills?|multivitamin|my dose|doses?)\b"
+    r"|^\s*(i\s+)?(just\s+)?(took|taken|skipped|skip)\s+(it|them|all of them|mine)\s*[.!]*\s*$|^\s*took\s*[.!]*\s*$", re.I)
 BIBLE_RE = re.compile(
     r"\b(bible|scripture|scriptures|verse of the day|daily verse|psalm|psalms|gospel|esv|nkjv|kjv)\b"
     r"|\b(where does it say|what does the bible|bible verses?|verses? (about|on) )", re.I)
@@ -1161,6 +1164,10 @@ async def _chat(req: ChatRequest, db: Session) -> dict:
 
     # Food, water, weight and fasting talk belongs to the tool agent (the person's private diary)
     if diary_chat.current_uid() and DIARY_RE.search(req.message):
+        return await conversational_reply(req, db, {"action": "unknown"})
+
+    # Vitamins and medicine: the person's own private list ("took them" answers a reminder)
+    if diary_chat.current_uid() and MEDS_RE.search(req.message):
         return await conversational_reply(req, db, {"action": "unknown"})
 
     if WALL_RE.search(req.message):

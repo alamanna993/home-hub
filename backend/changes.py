@@ -26,13 +26,14 @@ from sqlalchemy.orm import Session
 
 from database import Base, engine
 from models import (CalendarEvent, Category, Chore, ChoreCompletion, ChangeRow, ChangeSet, FamilyMember, FastingSession,
-                    FoodEntry, Item, Location, MealPlan, Recipe, ShoppingItem, WaterEntry, WeightEntry, WorkoutEntry)
+                    FoodEntry, Item, Location, MealPlan, Medicine, MedicineDose, Recipe, ShoppingItem, WaterEntry, WeightEntry,
+                    WorkoutEntry)
 
 logger = logging.getLogger("homehub-changes")
 
 UNDO_WINDOW = timedelta(hours=24)
 TRACKED = (Item, Location, Category, FamilyMember, CalendarEvent, MealPlan, Chore, ChoreCompletion,
-           Recipe, ShoppingItem, FoodEntry, WaterEntry, WeightEntry, FastingSession, WorkoutEntry)
+           Recipe, ShoppingItem, FoodEntry, WaterEntry, WeightEntry, FastingSession, WorkoutEntry, Medicine, MedicineDose)
 _BY_TABLE = {m.__tablename__: m for m in TRACKED}
 _CURRENT: contextvars.ContextVar[int | None] = contextvars.ContextVar("homehub_changeset", default=None)
 _IGNORED_ALONE = {"updated_at"}   # a touch of updated_at isn't a change worth undoing
@@ -176,11 +177,12 @@ def finish(db: Session, cs_id: int) -> dict | None:
 # ---------------------------------------------------------------------------
 _NAME_FIELD = {"items": "name", "locations": "name", "categories": "name", "family_members": "name",
                "calendar_events": "title", "meal_plans": "title", "chores": "title", "recipes": "title",
-               "shopping_items": "name", "diary_entries": "name", "diary_workouts": "name"}
+               "shopping_items": "name", "diary_entries": "name", "diary_workouts": "name", "medicines": "name"}
 _NOUN = {"items": "", "locations": "location ", "categories": "category ", "family_members": "",
          "calendar_events": "event ", "meal_plans": "meal ", "chores": "chore ", "recipes": "recipe ",
-         "shopping_items": "", "diary_entries": "in your diary: ", "diary_workouts": "workout: "}
-_FIXED = {"diary_water": "water in your diary", "diary_weights": "a weigh-in", "diary_fasts": "a fast"}
+         "shopping_items": "", "diary_entries": "in your diary: ", "diary_workouts": "workout: ", "medicines": ""}
+_FIXED = {"diary_water": "water in your diary", "diary_weights": "a weigh-in", "diary_fasts": "a fast",
+          "medicine_doses": "a dose of medicine"}
 
 
 def describe(db: Session, cs_id: int) -> dict:

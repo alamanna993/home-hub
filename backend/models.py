@@ -558,3 +558,37 @@ class FamilyNote(Base):
     strokes = Column(JSON, nullable=False)              # [{"c": "#25282D", "w": 8, "p": [[x, y], ...]}] on a 1600x900 page
     created_by = Column(String(100), nullable=True)     # who wrote it ("Mom", or "Kitchen" from the wall)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Medicine(Base):
+    """A vitamin or medicine one person takes. Private to that login: never on the kitchen wall or in the briefing."""
+    __tablename__ = "medicines"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(80), nullable=False)
+    kind = Column(String(10), default="vitamin")        # vitamin | medicine
+    dose = Column(String(60), nullable=True)            # "1 tablet", "500 mg", "2 gummies"
+    times = Column(JSON, default=list)                  # ["08:00", "20:00"]; empty = only when needed
+    days = Column(JSON, default=list)                   # weekdays 0 (Mon) to 6; empty = every day
+    note = Column(String(200), nullable=True)           # "with food"
+    remind = Column(Boolean, default=True)              # a Telegram reminder at each time, while not taken
+    stock = Column(Integer, nullable=True)              # how many are left, when counted
+    per_dose = Column(Integer, default=1)               # how many come off the count each time
+    refill_at = Column(Integer, nullable=True)          # say "time to refill" at or below this
+    paused = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MedicineDose(Base):
+    """One dose taken or skipped: a scheduled time on a day, or an as-needed dose (slot = the time it was taken)."""
+    __tablename__ = "medicine_doses"
+
+    id = Column(Integer, primary_key=True)
+    medicine_id = Column(Integer, ForeignKey("medicines.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    day = Column(Date, nullable=False)
+    slot = Column(String(5), nullable=False)            # "08:00"
+    status = Column(String(10), default="taken")        # taken | skipped
+    counted = Column(Integer, default=0)                # how many came off the count (put back on undo)
+    at = Column(DateTime, default=datetime.utcnow)

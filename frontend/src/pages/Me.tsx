@@ -16,6 +16,7 @@ import { CalorieRing } from '../components/diary/charts'
 import FoodSheet from '../components/diary/FoodSheet'
 import WorkoutSheet from '../components/diary/WorkoutSheet'
 import DailyVerse from '../components/DailyVerse'
+import MedsToday from '../components/MedsToday'
 import { NotePreview, PAPER, noteAge } from '../components/NoteBoard'
 import PersonAvatar from '../components/PersonAvatar'
 import { useAuth } from '../hooks/useAuth'
@@ -123,6 +124,9 @@ export default function Me() {
             tone={d.fast ? 'text-emerald' : 'text-muted'} />
         </div>
       )}
+
+      {/* Vitamins and medicine: what's due today (private) */}
+      {data && <MedsToday />}
 
       {/* My week */}
       {data && <MyWeek events={data.events ?? []} calendars={data.calendars ?? 0} />}

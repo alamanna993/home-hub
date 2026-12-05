@@ -126,11 +126,22 @@ WALL_TOOLS = [   # the kitchen wall: timers, countdowns and the weather it shows
           "and how many they've learned. Give 'person' to ask about one person.", {"person": _S("a family member's name")}),
 ]
 WALL_NAMES = {t["function"]["name"] for t in WALL_TOOLS}
-EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS + BIBLE_TOOLS + WALL_TOOLS
+MEDS_TOOLS = [   # the person's own vitamins and medicine: private, like the food diary
+    _tool("my_medicines", "The person's own vitamins and medicine today: what they've taken, what's due, as-needed ones "
+          "and when they last had one, and what's running low. Private: only for the person you're talking with.", {}),
+    _tool("took_medicine", "Mark the person's vitamins or medicine as taken (or skipped). 'took them' / 'took my vitamins' "
+          "-> leave name out or 'vitamins'; 'took my Vitamin D' -> name 'Vitamin D'; an as-needed one (like ibuprofen) "
+          "needs its name. Marks what's due now. Private: only for the person you're talking with.",
+          {"name": _S("which one, as they said it; leave out for everything due now"),
+           "skipped": _B("true when they skipped it instead")}),
+]
+MEDS_NAMES = {t["function"]["name"] for t in MEDS_TOOLS}
+EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS + BIBLE_TOOLS + WALL_TOOLS + MEDS_TOOLS
 EXTRA_NAMES = {t["function"]["name"] for t in EXTRA_TOOLS}
 READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary", "diary_summary",
              "diary_health_calc", "diary_food_lookup", "bible_lookup", "bible_search",
-             "list_timers", "countdowns", "weather_now", "my_calendar", "memory_verses", "chore_coins"}
+             "list_timers", "countdowns", "weather_now", "my_calendar", "memory_verses", "chore_coins",
+             "my_medicines"}
 
 
 def _as_list(value) -> list[str]:
@@ -178,6 +189,17 @@ async def run(name: str, args: dict, db, source: str):
         return out
     if name in WALL_NAMES:
         return await wall_tool(name, args, db, source)
+    if name in MEDS_NAMES:   # who they are comes from the chat (web login or their linked Telegram), never a name
+        from diary_chat import current_uid
+        from routers import meds
+        uid = current_uid()
+        user = db.get(User, uid) if uid else None
+        if not user or (user.account_kind or "person") == "service":
+            return ("I can only use someone's own vitamin and medicine list when I know who's asking: in HomeHub, "
+                    "or from their own Telegram chat once it's linked (Food diary, Goals and settings, Telegram).")
+        if name == "my_medicines":
+            return meds.summary_tool(db, uid)
+        return await meds.took_tool(db, uid, args.get("name"), bool(args.get("skipped")))
     from routers import recipes as rx
     from routers import shopping as sh
 

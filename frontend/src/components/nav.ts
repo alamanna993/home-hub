@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, Apple, BookMarked, BookOpen, StickyNote, CalendarDays, ClipboardList, MapPin, Package, ShoppingCart, Sun, Tag, Tv, UserRound, Users, UtensilsCrossed,
+  AlertTriangle, Apple, BookMarked, Pill, BookOpen, StickyNote, CalendarDays, ClipboardList, MapPin, Package, ShoppingCart, Sun, Tag, Tv, UserRound, Users, UtensilsCrossed,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -22,6 +22,7 @@ export const PLAN: NavItem[] = [
 /** Private to each person; reached from the sidebar, and from More on phones */
 export const DIARY: NavItem[] = [
   { to: '/diary', label: 'Food diary', icon: Apple },
+  { to: '/meds', label: 'Vitamins & meds', icon: Pill },
 ]
 export const HOUSEHOLD: NavItem[] = [
   { to: '/locations', label: 'Locations', icon: MapPin },
