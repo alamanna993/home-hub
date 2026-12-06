@@ -90,9 +90,9 @@ export function NamePanel() {
             <Input value={shown} onChange={e => setShown(e.target.value)} maxLength={100} autoComplete="name" placeholder="e.g. Maria" />
           </Field>
         )}
-        <Field label="Login name" hint={username === 'admin' ? "The 'admin' login keeps its name: the chat bots act as it." : 'Letters and numbers; no spaces. This phone stays signed in.'}>
+        <Field label="Login name" hint="Letters and numbers; no spaces. This phone stays signed in.">
           <Input value={login} onChange={e => setLogin(e.target.value)} maxLength={40} autoComplete="username" autoCapitalize="none"
-            spellCheck={false} disabled={username === 'admin'} />
+            spellCheck={false} />
         </Field>
         <div className="sm:col-span-2">
           <Button type="submit" variant="primary" loading={busy} disabled={!shownChanged && !loginChanged}>Save</Button>

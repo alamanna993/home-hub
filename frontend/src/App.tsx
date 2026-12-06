@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
+import PageErrorBoundary from './components/PageErrorBoundary'
 import { Toaster } from 'react-hot-toast'
 import { MotionConfig } from 'framer-motion'
 import axios from 'axios'
@@ -38,6 +39,7 @@ const More = lazy(() => import('./pages/More'))
 const Display = lazy(() => import('./pages/Display'))
 
 function AppLayout() {
+  const { pathname } = useLocation()
   const navigate = useNavigate()
   const { isAdmin } = useAuth()
 
@@ -61,6 +63,7 @@ function AppLayout() {
           <TopBar />
           <GroupSwitcher />
           <main className="min-w-0 flex-1 overflow-y-auto">
+            <PageErrorBoundary path={pathname}>
             <Suspense fallback={null}>
             <Routes>
               <Route path="/" element={<Home />} />
@@ -85,6 +88,7 @@ function AppLayout() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
             </Suspense>
+            </PageErrorBoundary>
           </main>
           <BottomTabs />
         </div>

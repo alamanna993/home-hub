@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base, settings as app_settings
 from routers import items, locations, categories, chat, calendar, meals, chores, family, recipes, media, shopping, diary
@@ -256,6 +256,30 @@ def startup():
         _scheduler = BackgroundScheduler()
         _scheduler.add_job(_briefing_tick, "interval", minutes=1, id="briefing", max_instances=1, coalesce=True)
         _scheduler.start()
+
+
+_CLIENT_ERRORS: dict[str, list[float]] = {}
+
+
+@app.post("/client-error")
+async def client_error(request: Request):
+    """A page in someone's browser failed to draw (see PageErrorBoundary): log it, so it can be fixed. No sign-in
+    needed (a broken page may not have one); small, and at most 10 a minute per address."""
+    import json as _json
+    import time as _time
+    ip = request.client.host if request.client else "?"
+    now = _time.time()
+    recent = [t for t in _CLIENT_ERRORS.get(ip, []) if now - t < 60]
+    if len(recent) >= 10:
+        return {"ok": False}
+    _CLIENT_ERRORS[ip] = recent + [now]
+    try:
+        body = _json.loads((await request.body())[:4000] or b"{}")
+    except ValueError:
+        body = {}
+    logger.warning("page error on %s: %s | %s | %s", str(body.get("path", ""))[:100], str(body.get("message", ""))[:500],
+                   str(body.get("ua", ""))[:200], str(body.get("stack", ""))[:1500].replace("\n", " < "))
+    return {"ok": True}
 
 
 @app.get("/health")
