@@ -147,6 +147,9 @@ export interface FastingState {
 }
 export const telegramLinkCode = () => api.post<{ code: string; minutes: number }>('/diary/telegram/link-code').then(r => r.data)
 export const telegramUnlink = () => api.delete('/diary/telegram')
+export interface AssistantLink { id: number; assistant: string; created_at: string | null; last_used_at: string | null }
+export const listAssistants = () => api.get<AssistantLink[]>('/diary/assistants').then(r => r.data)
+export const removeAssistant = (id: number) => api.delete(`/diary/assistants/${id}`)
 export const getFasting = () => api.get<FastingState>('/diary/fasting').then(r => r.data)
 export const startFast = (body: { plan?: string; hours?: number; started_at?: string }) => api.post<Fast>('/diary/fasting/start', body).then(r => r.data)
 export const stopFast = () => api.post<Fast>('/diary/fasting/stop').then(r => r.data)

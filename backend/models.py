@@ -593,3 +593,16 @@ class MedicineDose(Base):
     status = Column(String(10), default="taken")        # taken | skipped
     counted = Column(Integer, default=0)                # how many came off the count (put back on undo)
     at = Column(DateTime, default=datetime.utcnow)
+
+
+class AssistantLink(Base):
+    """A person let their own assistant (John, Honey...) use their private diary. Made with a one-time code from
+    their signed-in session; the assistant keeps a random token, only its hash is stored here."""
+    __tablename__ = "assistant_links"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    assistant = Column(String(40), nullable=False)          # "John"
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    last_used_at = Column(DateTime, nullable=True)

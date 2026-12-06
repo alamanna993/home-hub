@@ -2,7 +2,7 @@ from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base, settings as app_settings
 from routers import items, locations, categories, chat, calendar, meals, chores, family, recipes, media, shopping, diary
-from routers import msgraph_router, scripture, display, me, rewards, memory, notes, meds
+from routers import msgraph_router, scripture, display, me, rewards, memory, notes, meds, assistant_diary
 from routers import auth as auth_router
 from routers import settings as settings_router
 from models import Category, Location, User, Setting
@@ -54,6 +54,7 @@ app.include_router(meds.router, dependencies=[Depends(get_current_user)])   # ea
 app.include_router(recipes.router, dependencies=[Depends(get_current_user)])
 app.include_router(shopping.router, dependencies=[Depends(get_current_user)])
 app.include_router(diary.router)  # private per person; guards itself (the bot's key is refused)
+app.include_router(assistant_diary.router)  # a person's own linked assistant (key + that person's token)
 app.include_router(media.public_router)  # photos are read by <img> tags, which can't send a login
 app.include_router(media.router, dependencies=[Depends(get_current_user)])
 app.include_router(msgraph_router.router)

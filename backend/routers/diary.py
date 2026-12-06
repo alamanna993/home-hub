@@ -492,6 +492,22 @@ def telegram_link_code(user: User = Depends(diary_user), db: Session = Depends(g
     return {"code": diary_chat.new_link_code(user.id), "minutes": diary_chat.CODE_MINUTES}
 
 
+# Their assistant (John, Honey): the same one-time code, given to the assistant instead of sent on Telegram
+@router.get("/assistants")
+def assistants_list(user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    from models import AssistantLink
+    rows = db.query(AssistantLink).filter(AssistantLink.user_id == user.id).order_by(AssistantLink.id).all()
+    return [{"id": r.id, "assistant": r.assistant, "created_at": r.created_at.isoformat() if r.created_at else None,
+             "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None} for r in rows]
+
+
+@router.delete("/assistants/{link_id}", status_code=204)
+def assistants_remove(link_id: int, user: User = Depends(diary_user), db: Session = Depends(get_db)):
+    from models import AssistantLink
+    db.query(AssistantLink).filter(AssistantLink.id == link_id, AssistantLink.user_id == user.id).delete()
+    db.commit()
+
+
 @router.delete("/telegram", status_code=204)
 def telegram_unlink(user: User = Depends(diary_user), db: Session = Depends(get_db)):
     p = db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first()
