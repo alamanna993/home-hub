@@ -66,17 +66,59 @@ def credited_person(db: Session, source: str) -> Optional[str]:
     return member.name if member else None
 
 
-HISTORY_WINDOW_HOURS = 6
-HISTORY_TURNS = 8
+HISTORY_WINDOW_HOURS = 48
+HISTORY_TURNS = 16
+WHERE = {"dashboard": "in HomeHub", "telegram": "on Telegram", "aistack": "in AI Stack on the PC",
+         "family": "in the Assistants app"}
+
+
+def person_keys(db: Session, key: str) -> tuple[list[str], str]:
+    """Every conversation key that is the same person as `key` (exact keys, and a Telegram LIKE pattern or "").
+    Only trusted links count: the signed-in login, a Telegram chat that person linked themselves (a first name
+    is not an identity), and the names the bots send with the internal key (aistack:/family:, set by an admin)."""
+    from models import DiaryProfile, FamilyMember, User
+    from sqlalchemy import func
+    kind, _, rest = key.partition(":")
+    user = None
+    if kind == "dashboard":
+        user = db.query(User).filter(User.username == rest).first()
+    elif kind == "telegram" and "#" in rest:
+        cid = rest.rsplit("#", 1)[1]
+        p = db.query(DiaryProfile).filter(DiaryProfile.telegram_chat_id == cid).first() if cid.isdigit() else None
+        user = db.get(User, p.user_id) if p else None
+    elif kind in ("aistack", "family") and rest.strip():
+        n = rest.strip().lower()
+        user = db.query(User).filter(func.lower(User.username) == n).first()
+        if not user:
+            fm = db.query(FamilyMember).filter(func.lower(FamilyMember.name) == n).first()
+            user = db.query(User).filter(User.family_member_id == fm.id).first() if fm else None
+    if not user or (user.account_kind or "person") == "service":
+        return [key], ""
+    names = {user.username}
+    fm = db.get(FamilyMember, user.family_member_id) if user.family_member_id else None
+    if fm:
+        names.add(fm.name)
+    keys = {key, f"dashboard:{user.username}"} | {f"{k}:{n}" for k in ("aistack", "family") for n in names}
+    p = db.query(DiaryProfile).filter(DiaryProfile.user_id == user.id).first()
+    cid = (p.telegram_chat_id or "") if p else ""
+    return sorted(keys), (f"telegram:%#{cid}" if cid.isdigit() and int(cid) > 0 else "")
 
 
 def recent_turns(db: Session, source: str) -> list[dict]:
     """The last few messages of this conversation, oldest first, for the model."""
     from datetime import datetime, timedelta
     since = datetime.utcnow() - timedelta(hours=HISTORY_WINDOW_HOURS)
-    rows = (db.query(ChatMessage).filter(ChatMessage.source == source, ChatMessage.created_at >= since)
+    from sqlalchemy import func  # noqa: F401  (person_keys)
+    keys, tg = person_keys(db, source)
+    match = ChatMessage.source.in_(keys) | ChatMessage.source.like(tg) if tg else ChatMessage.source.in_(keys)
+    rows = (db.query(ChatMessage).filter(match, ChatMessage.created_at >= since)
             .order_by(ChatMessage.id.desc()).limit(HISTORY_TURNS).all())
-    return [{"role": r.role, "text": r.text} for r in reversed(rows)]
+    out = []
+    for r in reversed(rows):
+        src = r.source or ""
+        where = "" if src == source else WHERE.get(src.split(":", 1)[0], "")
+        out.append({"role": r.role, "text": f"[{where}] {r.text}" if where else r.text})
+    return out
 
 
 def cross_off_shopping(db: Session, name: str) -> str | None:

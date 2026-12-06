@@ -93,7 +93,7 @@ export default function Login() {
 
 function PasswordStep({ onNext }: { onNext: (s: Awaited<ReturnType<ReturnType<typeof useAuth>['login']>>, password: string) => void }) {
   const { login } = useAuth()
-  const [username, setUsername] = useState(localStorage.getItem('hh_last_user') || 'admin')
+  const [username, setUsername] = useState(localStorage.getItem('hh_last_user') || '')
   const [password, setPassword] = useState('')
   const [showPw, setShowPw] = useState(false)
   const [loading, setLoading] = useState(false)

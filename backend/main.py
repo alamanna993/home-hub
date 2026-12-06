@@ -94,7 +94,7 @@ def seed_defaults(db: Session):
                 db.add(Location(**loc_data))
         db.add(Setting(key="defaults_seeded", value="true"))
 
-    if not db.query(User).filter_by(username="admin").first():
+    if not db.query(User).first():       # a brand-new install only: a renamed 'admin' must not come back as admin/admin
         db.add(User(username="admin", hashed_password=hash_password(app_settings.default_admin_password)))
         logger.warning("Created default admin user — password: %s — change it in Settings!", app_settings.default_admin_password)
 

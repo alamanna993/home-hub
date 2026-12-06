@@ -341,7 +341,7 @@ export const deleteFamilyMember = (id: number) =>
 export interface AppUser {
   id: number; username: string; role: 'admin' | 'member'
   email: string | null; two_factor: boolean; must_change_password: boolean
-  account_kind?: 'person' | 'service'; family_member_id?: number | null
+  account_kind?: 'person' | 'service'; family_member_id?: number | null; bot_login?: boolean
 }
 
 export const getUsers = () => api.get<AppUser[]>('/auth/users').then(r => r.data)

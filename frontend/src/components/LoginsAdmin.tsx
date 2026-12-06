@@ -83,10 +83,10 @@ function UsersPanel({ users, onChange }: { users: AppUser[]; onChange: () => voi
                 { label: 'Reset password…', icon: KeyRound, onSelect: () => setResetting(u) },
                 { label: u.email ? 'Change Cloudflare email…' : 'Link Cloudflare email…', icon: Link2, onSelect: () => setEmailFor(u) },
                 { label: 'Reset two-step sign-in…', icon: ShieldOff, disabled: !u.two_factor, onSelect: () => setTwoFa(u) },
-                { label: u.role === 'admin' ? 'Make member' : 'Make admin', icon: UserCog, disabled: u.username === 'admin' || u.username === me,
+                { label: u.role === 'admin' ? 'Make member' : 'Make admin', icon: UserCog, disabled: !!u.bot_login || u.username === me,
                   onSelect: () => setRole(u, u.role === 'admin' ? 'member' : 'admin') },
                 { separator: true },
-                { label: 'Delete login…', icon: Trash2, danger: true, disabled: u.username === 'admin' || u.username === me, onSelect: () => setRemoving(u) },
+                { label: 'Delete login…', icon: Trash2, danger: true, disabled: !!u.bot_login || u.username === me, onSelect: () => setRemoving(u) },
               ]} />
           </li>
         ))}

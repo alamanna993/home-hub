@@ -313,8 +313,9 @@ def _sign_out_everywhere(db: Session, user_id: int) -> None:
 def list_users(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     return [{"id": u.id, "username": u.username, "role": u.role or "admin", "email": u.email,
              "two_factor": mfa.enabled(u), "must_change_password": bool(u.must_change_password),
-             "account_kind": u.account_kind or "person", "family_member_id": u.family_member_id}
-            for u in db.query(User).order_by(User.username).all()]
+             "account_kind": u.account_kind or "person", "family_member_id": u.family_member_id,
+             "bot_login": bool(bot and bot.id == u.id)}
+            for bot in [__import__("auth").bot_login(db)] for u in db.query(User).order_by(User.username).all()]
 
 
 @router.post("/users", status_code=201)
@@ -355,8 +356,9 @@ def update_user(user_id: int, data: UserPatch, db: Session = Depends(get_db), cu
         admins = db.query(User).filter((User.role == "admin") | (User.role.is_(None))).count()
         if data.role == "member" and (user.role or "admin") == "admin" and admins <= 1:
             raise HTTPException(status_code=400, detail="There has to be at least one admin")
-        if user.username == "admin" and data.role == "member":
-            raise HTTPException(status_code=400, detail="The 'admin' login stays an admin (the chat bots act as it)")
+        from auth import is_bot_login
+        if data.role == "member" and is_bot_login(db, user):
+            raise HTTPException(status_code=400, detail=f"The '{user.username}' login stays an admin (the chat bots act as it)")
         user.role = data.role
     if data.email is not None:
         email = _clean_email(data.email)
@@ -388,12 +390,18 @@ def rename_login(db: Session, user: User, new: str) -> None:
     new = (new or "").strip()
     if new == user.username:
         return
-    if user.username == "admin":
-        raise HTTPException(status_code=400, detail="The 'admin' login keeps its name (the chat bots act as it)")
     if not LOGIN_NAME.match(new):
         raise HTTPException(status_code=400, detail="A login name is 2 to 40 letters or numbers (dots, dashes and underscores are fine; no spaces)")
     if db.query(User).filter(func.lower(User.username) == new.lower(), User.id != user.id).first():
         raise HTTPException(status_code=400, detail=f"There's already a login called {new}")
+    from auth import is_bot_login, pin_bot_login
+    from models import ChangeSet, ChatMessage
+    if is_bot_login(db, user):
+        pin_bot_login(db, user)          # the bots keep acting as this login under its new name
+    old_src, new_src = f"dashboard:{user.username}", f"dashboard:{new}"
+    # their web chat history and undo stay theirs (both are keyed by the login name)
+    db.query(ChatMessage).filter(ChatMessage.source == old_src).update({"source": new_src}, synchronize_session=False)
+    db.query(ChangeSet).filter(ChangeSet.source == old_src).update({"source": new_src}, synchronize_session=False)
     user.username = new
 
 
@@ -477,8 +485,9 @@ def delete_user(user_id: int, db: Session = Depends(get_db), current: User = Dep
         raise HTTPException(status_code=404, detail="User not found")
     if user.id == current.id:
         raise HTTPException(status_code=400, detail="You can't delete the account you're signed in with")
-    if user.username == "admin":
-        raise HTTPException(status_code=400, detail="The 'admin' login can't be deleted: the chat bots act as it")
+    from auth import is_bot_login
+    if is_bot_login(db, user):
+        raise HTTPException(status_code=400, detail=f"The '{user.username}' login can't be deleted: the chat bots act as it")
     admins = db.query(User).filter((User.role == "admin") | (User.role.is_(None))).count()
     if (user.role or "admin") == "admin" and admins <= 1:
         raise HTTPException(status_code=400, detail="Can't delete the last admin")

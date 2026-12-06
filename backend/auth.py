@@ -12,6 +12,38 @@ from sqlalchemy.orm import Session
 from database import get_db, settings as app_settings
 from models import LoginSession, User
 
+
+BOT_LOGIN_KEY = "bot_login_id"
+
+
+def bot_login(db: Session) -> Optional[User]:
+    """The login the chat bots act as (they send the internal key). Stored by id so it can be renamed; before that
+    it is the login called 'admin', else the first admin."""
+    from models import Setting
+    row = db.get(Setting, BOT_LOGIN_KEY)
+    if row and (row.value or "").isdigit():
+        user = db.get(User, int(row.value))
+        if user:
+            return user
+    return (db.query(User).filter(User.username == "admin").first()
+            or db.query(User).filter((User.role == "admin") | (User.role.is_(None))).order_by(User.id).first())
+
+
+def is_bot_login(db: Session, user: User) -> bool:
+    bot = bot_login(db)
+    return bool(bot and bot.id == user.id)
+
+
+def pin_bot_login(db: Session, user: User) -> None:
+    """Remember the bot login by id (before it is renamed)."""
+    from models import Setting
+    row = db.get(Setting, BOT_LOGIN_KEY)
+    if row is None:
+        db.add(Setting(key=BOT_LOGIN_KEY, value=str(user.id),
+                       description="The login the chat bots act as (internal API key)"))
+    else:
+        row.value = str(user.id)
+
 SECRET_KEY = app_settings.secret_key
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days: tokens issued before device sessions existed
@@ -159,7 +191,7 @@ def get_current_user(
     )
     import cf_access
     if x_api_key and x_api_key == INTERNAL_API_KEY and not cf_access.via_tunnel(request):
-        user = db.query(User).filter(User.username == "admin").first()
+        user = bot_login(db)
         if user:
             user.via_key = True   # not a column: a bot, acting as admin, not a person at a screen
             return user
