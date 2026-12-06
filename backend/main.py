@@ -156,6 +156,7 @@ def run_migrations():
                         WHERE name ILIKE '%grocer%' OR name ILIKE '%food%' OR name ILIKE '%produce%'
                    )
             """))
+        conn.execute(text("ALTER TABLE items ADD COLUMN IF NOT EXISTS track_off BOOLEAN DEFAULT FALSE"))
         conn.execute(text("ALTER TABLE items ADD COLUMN IF NOT EXISTS author VARCHAR(200)"))
         conn.execute(text("ALTER TABLE locations ADD COLUMN IF NOT EXISTS icon VARCHAR(50)"))
         conn.execute(text("ALTER TABLE chores ADD COLUMN IF NOT EXISTS icon VARCHAR(50)"))

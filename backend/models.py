@@ -42,6 +42,7 @@ class Item(Base):
     unit = Column(String(50), nullable=True)            # e.g. "bottles", "boxes", "lbs"
     author = Column(String(200), nullable=True)         # for books / media
     track_stock = Column(Boolean, default=False)        # groceries auto-track; others opt in
+    track_off = Column(Boolean, default=False)          # family switched tracking off (even for a consumable)
     low_stock_threshold = Column(Float, nullable=True)  # alert when at/below this (default 0 = alert when out)
     location_id = Column(Integer, ForeignKey("locations.id"), nullable=True)
     category_id = Column(Integer, ForeignKey("categories.id"), nullable=True)

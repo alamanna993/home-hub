@@ -819,6 +819,7 @@ async def handle_action(parsed: dict, req: ChatRequest, db: Session) -> dict:
                     and re.search(r"warn|alert|remind|notify|low|down to|running out|restock|track", req.message, re.I):
                 item.low_stock_threshold = parsed["low_stock_threshold"]
                 item.track_stock = True
+                item.track_off = False
                 changes.append(f"low-stock alert ≤{item.low_stock_threshold:g}")
             if parsed.get("expires"):
                 from datetime import date as _date

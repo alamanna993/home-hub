@@ -19,7 +19,8 @@ interface Props {
 export default function ItemModal({ item, categories, locations, onClose, onSaved }: Props) {
   const [form, setForm] = useState({
     name: '', quantity: '', unit: '', notes: '', author: '', expiration_date: '',
-    track_stock: false, low_stock_threshold: '', location_id: '', category_id: '', canned: false,
+    track_stock: null as boolean | null,   // null: the default (on for consumables)
+    low_stock_threshold: '', location_id: '', category_id: '', canned: false,
   })
   const [photo, setPhoto] = useState<string | null>(item?.image_url ?? null)
   const [newLoc, setNewLoc] = useState({ name: '', parent: '' })
@@ -33,7 +34,7 @@ export default function ItemModal({ item, categories, locations, onClose, onSave
         name: item.name, quantity: String(item.quantity ?? ''),
         unit: item.unit ?? '', notes: item.notes ?? '', author: item.author ?? '',
         expiration_date: item.expiration_date ?? '',
-        track_stock: Boolean(item.track_stock),
+        track_stock: item.track_choice ?? null,
         canned: Boolean(item.canned),
         low_stock_threshold: String(item.low_stock_threshold ?? ''),
         location_id: String(item.location?.id ?? ''),
@@ -56,7 +57,7 @@ export default function ItemModal({ item, categories, locations, onClose, onSave
     ? [locations.find(l => String(l.id) === newLoc.parent)?.path_label, newLoc.name].filter(Boolean).join(' ')
     : locations.find(l => String(l.id) === form.location_id)?.path_label || ''
   const isGrocery = /grocer|food|produce|cleaning|laundry/i.test(selectedCatName) || /laundry/i.test(selectedLocName)
-  const tracking = isGrocery || form.track_stock
+  const tracking = form.track_stock ?? isGrocery
   // Expiration only makes sense for edibles — food-ish category or kitchen-ish location
   const isFood = /grocer|food|produce|spice|baking|snack|beverage|drink/i.test(selectedCatName)
     || /kitchen|pantry|fridge|freezer/i.test(selectedLocName)
@@ -87,7 +88,7 @@ export default function ItemModal({ item, categories, locations, onClose, onSave
         unit: form.unit || undefined,
         author: form.author.trim() || undefined,
         notes: form.notes || undefined,
-        track_stock: isGrocery ? true : form.track_stock,
+        track_stock: form.track_stock ?? undefined,   // unset keeps the default
         low_stock_threshold: tracking && form.low_stock_threshold ? parseFloat(form.low_stock_threshold) : undefined,
         location_id: locationId ? parseInt(locationId) : undefined,
         category_id: categoryId ? parseInt(categoryId) : undefined,
@@ -168,11 +169,13 @@ export default function ItemModal({ item, categories, locations, onClose, onSave
         )}
 
         <div className="space-y-3 rounded-control border border-line px-3 py-3">
-          <label className={cn('flex items-center gap-2.5 text-sm', isGrocery ? 'text-muted' : 'cursor-pointer text-ink')}>
-            <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--action))]" checked={tracking} disabled={isGrocery}
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
+            <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--action))]" checked={tracking}
               onChange={e => setForm(f => ({ ...f, track_stock: e.target.checked }))} />
             Track stock level
-            {isGrocery && <span className="ml-auto text-xs text-muted">Always on for consumables</span>}
+            {isGrocery && <span className="ml-auto text-xs text-muted">
+              {tracking ? 'On by default for consumables' : 'Off: no low-stock alerts'}
+            </span>}
           </label>
           {tracking && (
             <Field label="Warn when the quantity is at or below"

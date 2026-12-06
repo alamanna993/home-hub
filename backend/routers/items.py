@@ -25,13 +25,32 @@ def is_grocery_category(cat: Optional[Category]) -> bool:
 
 
 def is_tracked(item: Item) -> bool:
-    """Consumables always track stock (grocery/cleaning categories, laundry room);
-    everything else is opt-in."""
+    """Consumables track stock by default (grocery/cleaning categories, laundry room);
+    everything else is opt-in. Any item can be switched off (track_off), e.g. a detergent
+    that lasts months and shouldn't keep raising low-stock alerts."""
+    if item.track_off:
+        return False
     if is_grocery_category(item.category):
         return True
     if item.location and any(p in _place_text(item) for p in AUTO_TRACK_LOCATIONS):
         return True
     return bool(item.track_stock)
+
+
+def track_choice(item: Item) -> Optional[bool]:
+    """What the family chose: False = switched off, True = switched on, None = the default
+    (on for consumables, off for everything else)."""
+    if item.track_off:
+        return False
+    return True if item.track_stock else None
+
+
+def apply_tracking(item: Item, on: Optional[bool]) -> None:
+    """Switch stock tracking on or off for this item; None leaves it as it is."""
+    if on is None:
+        return
+    item.track_stock = bool(on)
+    item.track_off = not on
 
 
 # Kitchen/laundry consumables alert when down to the last one; elsewhere only when out
@@ -284,6 +303,7 @@ def item_to_dict(item: Item) -> dict:
         "unit": item.unit,
         "author": item.author,
         "track_stock": is_tracked(item),
+        "track_choice": track_choice(item),
         "low_stock_threshold": item.low_stock_threshold,
         "location": location_ref(item.location),
         "category": {"id": item.category.id, "name": item.category.name, "icon": item.category.icon, "color": item.category.color} if item.category else None,
@@ -402,7 +422,10 @@ def get_item(item_id: int, db: Session = Depends(get_db)):
 
 @router.post("/", status_code=201)
 def create_item(data: ItemCreate, source: str = "dashboard", db: Session = Depends(get_db)):
-    item = Item(**data.model_dump())
+    fields = data.model_dump()
+    tracking = fields.pop("track_stock", None)
+    item = Item(**fields)
+    apply_tracking(item, tracking)
     db.add(item)
     db.commit()
     db.refresh(item)
@@ -420,7 +443,13 @@ def update_item(item_id: int, data: ItemUpdate, source: str = "dashboard", db: S
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
     changes = []
-    for field, value in data.model_dump(exclude_unset=True).items():
+    fields = data.model_dump(exclude_unset=True)
+    if fields.get("track_stock") is not None:
+        on = fields.pop("track_stock")
+        if is_tracked(item) != on:
+            changes.append(f"tracking: {'on' if on else 'off'}")
+        apply_tracking(item, on)
+    for field, value in fields.items():
         if value is None and field not in CLEARABLE:  # only these are clearable via explicit null
             continue
         old = getattr(item, field)

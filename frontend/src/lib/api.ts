@@ -62,6 +62,8 @@ export interface Item {
   id: number; name: string; description?: string
   quantity?: number; unit?: string; author?: string
   track_stock?: boolean; low_stock_threshold?: number
+  /** What the family chose: false = off, true = on, null = default (on for consumables) */
+  track_choice?: boolean | null
   /** name is the full path ('Office › Bookshelf › Right side'); leaf is this level only */
   location?: { id: number; name: string; leaf?: string; room?: string; room_id?: number; path?: string[] }
   category?: { id: number; name: string; icon?: string; color?: string }
