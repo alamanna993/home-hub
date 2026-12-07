@@ -64,7 +64,7 @@ services:
       ENV_FILE_PATH: /app/host.env
       LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
       LMSTUDIO_HOST: ${LMSTUDIO_HOST:-http://host.docker.internal:1234}
       LMSTUDIO_MODEL: ${LMSTUDIO_MODEL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

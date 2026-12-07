@@ -20,7 +20,7 @@ class Settings(BaseSettings):
 
     # Ollama
     ollama_host: str = "http://localhost:11434"
-    ollama_model: str = "llama3.2"
+    ollama_model: str = "qwen3:8b"
 
     # LM Studio (OpenAI-compatible)
     lmstudio_host: str = "http://host.docker.internal:1234"
