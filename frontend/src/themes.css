@@ -132,6 +132,7 @@
 .theme-snow, .theme-twinkle { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
 .theme-snow i { position: absolute; top: -4%; border-radius: 50%; background: #fff; box-shadow: 0 0 6px rgb(255 255 255 / 0.6);
   animation: theme-fall linear infinite; will-change: transform; }
+html:not(.dark) .theme-snow i { box-shadow: 0 0 1px 1px rgb(90 70 60 / 0.28); }   /* white on a white room needs an edge */
 @keyframes theme-fall { to { transform: translate3d(var(--sway, 3vw), 108vh, 0); } }
 .theme-twinkle i { position: absolute; border-radius: 50%; background: #FFF6DA; box-shadow: 0 0 10px 2px rgb(255 236 180 / 0.7);
   animation: theme-twinkle ease-in-out infinite alternate; }
