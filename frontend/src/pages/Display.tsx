@@ -18,7 +18,7 @@ import {
 } from '../components/display/cards'
 import { TimerBanner, TimerChips, TimerSheet, unlockSound, useTimers } from '../components/display/timers'
 import Screensaver from '../components/display/Screensaver'
-import { AdventWreath, WallMotion, countdownText } from '../components/ThemeDecor'
+import { AdventWreath, WallDecor, WallMotion, countdownText } from '../components/ThemeDecor'
 import { useTheme } from '../hooks/useTheme'
 import '../components/display/wall.css'
 
@@ -224,11 +224,14 @@ function DisplayScreen() {
 
   const body = (
     <>
+      <WallDecor theme={theme} where="top" />
       <header className="wall-head">
-        {theme?.advent != null && <AdventWreath lit={theme.advent} className="wall-wreath" />}
+        {/* decorations step aside while kitchen timers need the room */}
+        {theme?.advent != null && timers.timers.length === 0 && <AdventWreath lit={theme.advent} className="wall-wreath" />}
         {theme?.greeting ? (
           <div className="wall-brand themed">{theme.greeting}
-            <small>{[theme.family_name && `from the ${theme.family_name}`, theme.countdown?.days ? countdownText(theme) : null].filter(Boolean).join(' · ') || 'HomeHub kitchen'}</small>
+            {theme.family_name && <small>from the {theme.family_name}</small>}
+            {theme.countdown?.days ? <small>{countdownText(theme)}</small> : !theme.family_name && <small>HomeHub kitchen</small>}
           </div>
         ) : <div className="wall-brand">HomeHub<small>Kitchen</small></div>}
         <button type="button" className="wall-pillbtn" onClick={() => { unlockSound(); setSheet({ kind: 'timer' }) }}>
@@ -238,6 +241,7 @@ function DisplayScreen() {
           <PencilLine className="h-[1.3em] w-[1.3em]" aria-hidden /> Note
         </button>
         <TimerChips t={timers} onOpen={() => setSheet({ kind: 'timer' })} />
+        {timers.timers.length === 0 && <WallDecor theme={theme} where="header" />}
         <WeatherNow w={weather} />
         <div className="wall-clock">
           <b>{time.replace(/\s?[AP]M$/i, '')}</b>
@@ -300,7 +304,7 @@ function DisplayScreen() {
 
   return (
     <div
-      className={cn('wall h-app bg-canvas transition-[filter] duration-700', stage ? 'relative overflow-hidden' : 'overflow-y-auto', night && 'brightness-[0.4]')}
+      className={cn('wall h-app bg-canvas transition-[filter] duration-700', theme?.id && 'wall-themed', stage ? 'relative overflow-hidden' : 'overflow-y-auto', night && 'brightness-[0.4]')}
       onPointerDownCapture={() => { lastTouch.current = Date.now(); unlockSound(); if (night) setWakeUntil(Date.now() + 2 * 60 * 1000) }}
       onKeyDownCapture={() => { lastTouch.current = Date.now() }}
     >

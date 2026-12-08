@@ -85,3 +85,55 @@ export function WallMotion({ theme }: { theme: ResolvedTheme | null }) {
   if (!theme?.motion || theme.id !== 'christmas') return null
   return <Snowfall stars={theme.variant === 'nativity'} count={theme.variant === 'nativity' ? 22 : 40} />
 }
+
+/** Nativity: the star over Bethlehem, its light falling on the stable and the manger. */
+export function NativityScene({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 140 90" className={className} role="img" aria-label="The star over the stable in Bethlehem">
+      <defs>
+        <radialGradient id="nat-glow"><stop offset="0" stopColor="rgb(var(--deco-2))" stopOpacity="0.55" /><stop offset="1" stopColor="rgb(var(--deco-2))" stopOpacity="0" /></radialGradient>
+        <linearGradient id="nat-beam" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="rgb(var(--deco-2))" stopOpacity="0.5" /><stop offset="1" stopColor="rgb(var(--deco-2))" stopOpacity="0" /></linearGradient>
+      </defs>
+      <circle cx={70} cy={16} r={16} fill="url(#nat-glow)" />
+      <polygon points="70,40 63,86 77,86" fill="url(#nat-beam)" />
+      <path d="M70 2 L73 13 L84 16 L73 19 L70 34 L67 19 L56 16 L67 13 Z" fill="rgb(var(--deco-2))" />
+      {/* the stable: roof, posts, and the manger inside */}
+      <g fill="rgb(var(--ink) / 0.78)">
+        <path d="M40 62 L70 46 L100 62 L96 64 L70 50 L44 64 Z" />
+        <rect x={47} y={62} width={4} height={26} />
+        <rect x={89} y={62} width={4} height={26} />
+        <path d="M60 80 L80 80 L77 88 L63 88 Z" />
+        <path d="M58 78 L62 74 M82 78 L78 74" stroke="rgb(var(--ink) / 0.78)" strokeWidth={2} />
+      </g>
+      <rect x={30} y={87.5} width={80} height={2.5} rx={1} fill="rgb(var(--ink) / 0.5)" />
+    </svg>
+  )
+}
+
+/** Traditional: a pine garland swagged across the top of the wall, with berries and gold baubles. */
+export function Garland({ className }: { className?: string }) {
+  const swags = 8
+  return (
+    <svg viewBox={`0 0 ${swags * 100} 40`} preserveAspectRatio="none" className={className} aria-hidden>
+      {Array.from({ length: swags }, (_, i) => {
+        const x = i * 100
+        return (
+          <g key={i}>
+            <path d={`M${x} 4 Q${x + 50} 34 ${x + 100} 4`} fill="none" stroke="#2F6B45" strokeWidth={9} strokeLinecap="round" />
+            <path d={`M${x} 4 Q${x + 50} 34 ${x + 100} 4`} fill="none" stroke="#4E9466" strokeWidth={3} strokeDasharray="4 7" />
+            <circle cx={x + 50} cy={24} r={5.5} fill="rgb(var(--deco-3))" />
+            <circle cx={x + 30} cy={17} r={3} fill="#C0262E" /><circle cx={x + 70} cy={17} r={3} fill="#C0262E" />
+            <circle cx={x} cy={5} r={4.5} fill="#C0262E" />
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+/** The wall's still decoration for a theme: shown on every wall, phones held upright included (nothing moves). */
+export function WallDecor({ theme, where }: { theme: ResolvedTheme | null; where: 'top' | 'header' }) {
+  if (theme?.id !== 'christmas') return null
+  if (where === 'top') return theme.variant === 'traditional' ? <Garland className="wall-garland" /> : null
+  return theme.variant === 'nativity' ? <NativityScene className="wall-nativity" /> : null
+}

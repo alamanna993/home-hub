@@ -221,5 +221,22 @@ button.wall-card { cursor: pointer; }
 /* themes: the greeting in place of the brand, and the Advent wreath beside it (themes.css has the colours) */
 .wall-brand.themed { color: rgb(var(--action)); white-space: nowrap; }
 .wall-brand.themed small { letter-spacing: 0.12em; }
-.wall-wreath { height: 3.2em; width: auto; flex: none; margin-right: -0.4em; }
+.wall-wreath { height: 2.8em; width: auto; flex: none; margin-right: -0.4em; }
 .wall-stacked .wall-wreath { height: 2.6em; }
+/* the still decoration: Traditional's garland along the top, the Nativity's star and stable in the header,
+   a soft background, and a small mark on every card title */
+.wall-themed { background-image: linear-gradient(180deg, rgb(var(--deco-2) / 0.10), transparent 45%); }
+html.theme-christmas-nativity .wall-themed {
+  background-image: radial-gradient(ellipse 70% 45% at 50% 0%, rgb(var(--deco-2) / 0.16), transparent 70%); }
+.wall-garland { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 1.15em; pointer-events: none; }
+.wall-stacked .wall-garland { position: relative; height: 1.4em; margin: -0.6em -1em 0; width: calc(100% + 2em); }
+.wall-nativity { height: 3.9em; width: auto; flex: none; margin: -0.7em -0.3em -0.2em auto; }
+.wall-stacked .wall-nativity { display: none; }
+/* a small mark before each card title (outside the title's flex row, so its layout doesn't change) */
+html[class*="theme-christmas"] .wall-ctitle { position: relative; padding-left: 1.35em; }
+html[class*="theme-christmas"] .wall-ctitle::before { content: "\2744"; position: absolute; left: 0; top: 0; color: rgb(var(--deco-1)); letter-spacing: 0; }
+html.theme-christmas-nativity .wall-ctitle::before { content: "\2726"; color: rgb(var(--deco-2)); }
+/* two short lines under the greeting (family name, countdown) so a running timer always has room in the header */
+.wall-brand.themed { font-size: 1.4em; max-width: 9em; flex-shrink: 0; }
+.wall-brand.themed small { overflow: hidden; text-overflow: ellipsis; font-size: 0.4em; }
+.wall-brand.themed small + small { margin-top: 0.25em; }

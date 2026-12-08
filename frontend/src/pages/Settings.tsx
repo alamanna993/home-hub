@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import {
@@ -128,11 +128,14 @@ export default function Settings() {
 
         <div className="min-w-0 max-w-3xl space-y-5">
           {section === 'emerald' && <EmeraldSection api={api} />}
-          {section === 'general' && (
+          {section === 'general' && (<>
             <Panel title="General">
               <SettingField api={api} k="site_title" label="App name" placeholder="HomeHub" />
             </Panel>
-          )}
+            <Panel title="Themes" description="Holiday designs for the kitchen wall and everyone's phones: try them on the wall, pin one, approve drafts, the family name for greetings.">
+              <Link to="/themes" className="text-sm font-medium text-action hover:underline">Open Themes</Link>
+            </Panel>
+          </>)}
           {section === 'calendars' && <>
             <MicrosoftSection />
             <InboundFeedsSection />

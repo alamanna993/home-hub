@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { Check, Pin, PinOff, Tv } from 'lucide-react'
 import { Badge, Button, Field, Input, Page, PageHeader, Panel } from '../components/ui'
-import { AdventWreath } from '../components/ThemeDecor'
+import { AdventWreath, Garland, NativityScene } from '../components/ThemeDecor'
 import { useAuth } from '../hooks/useAuth'
 import { useTheme } from '../hooks/useTheme'
 import {
@@ -18,10 +18,11 @@ function WallPreview({ cls, dark, christmas, label }: { cls: string; dark: boole
   return (
     <div className={cn(dark ? 'dark' : 'light', cls, 'overflow-hidden rounded-control border border-line bg-canvas text-ink')}
       role="img" aria-label={label} style={{ fontSize: 9 }}>
-      <div className="relative aspect-[16/9] p-[1em]">
-        {christmas && cls.endsWith('nativity') && [12, 34, 58, 81, 92].map((x, i) => (
-          <span key={x} className="absolute h-[0.5em] w-[0.5em] rounded-full" style={{ left: `${x}%`, top: `${8 + (i % 3) * 22}%`, background: 'rgb(var(--deco-2))' }} />
-        ))}
+      <div className="relative aspect-[16/9] p-[1em]"
+        style={christmas ? { backgroundImage: cls.endsWith('nativity')
+          ? 'radial-gradient(ellipse 70% 45% at 50% 0%, rgb(var(--deco-2) / 0.16), transparent 70%)'
+          : 'linear-gradient(180deg, rgb(var(--deco-2) / 0.10), transparent 45%)' } : undefined}>
+        {christmas && cls.endsWith('traditional') && <Garland className="absolute left-0 right-0 top-0 h-[1em] w-full" />}
         <div className="relative flex items-center gap-[0.6em]">
           {christmas && <AdventWreath lit={2} className="h-[2.6em] w-auto" />}
           <div className="leading-none">
@@ -30,7 +31,8 @@ function WallPreview({ cls, dark, christmas, label }: { cls: string; dark: boole
             </div>
             <div className="mt-[0.3em] text-muted" style={{ fontSize: '0.75em' }}>{christmas ? '17 days until Christmas' : 'Kitchen'}</div>
           </div>
-          <div className="ml-auto text-right font-semibold" style={{ fontSize: '1.6em' }}>7:42</div>
+          {christmas && cls.endsWith('nativity') && <NativityScene className="ml-auto h-[3.2em] w-auto" />}
+          <div className={cn('text-right font-semibold', !(christmas && cls.endsWith('nativity')) && 'ml-auto')} style={{ fontSize: '1.6em' }}>7:42</div>
         </div>
         {christmas && <div className="theme-ribbon relative mt-[0.6em]" style={{ height: '0.45em' }} />}
         <div className="relative mt-[0.7em] grid grid-cols-3 gap-[0.6em]">
