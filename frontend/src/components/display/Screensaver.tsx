@@ -3,7 +3,7 @@ import { mediaUrl, type CalendarEvent, type DailyVerse, type Meal, type Recipe, 
 import { formatTime, getUse24 } from '../../lib/time'
 import { WeatherIcon, asOf, splitDay, type byPerson } from './cards'
 import type { ResolvedTheme } from '../../lib/api'
-import { AdventWreath, WallMotion, countdownText } from '../ThemeDecor'
+import { WallMotion, adventText, countdownText } from '../ThemeDecor'
 
 const part = (h: number) => (h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening')
 
@@ -111,8 +111,8 @@ function HolidaySaver({ now, time, weather, next, dinner, verse, theme, onWake }
         {theme.family_name && <div className="hs-from">from the {theme.family_name}</div>}
         <div className="hs-count">
           {days != null && days > 0 && <><b>{days}</b><span>{days === 1 ? 'sleep until' : 'sleeps until'}<br />{theme.countdown?.title}</span></>}
-          {theme.advent != null && <AdventWreath lit={theme.advent} />}
         </div>
+        {adventText(theme.advent, true) && <div className="hs-advent">{adventText(theme.advent, true)}</div>}
       </div>
       <div className="hs-strip">
         <div><small>Supper tonight</small><p>{dinner ? dinner.title : 'Not planned yet'}</p></div>

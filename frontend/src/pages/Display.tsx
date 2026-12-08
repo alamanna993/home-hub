@@ -18,7 +18,7 @@ import {
 } from '../components/display/cards'
 import { TimerBanner, TimerChips, TimerSheet, unlockSound, useTimers } from '../components/display/timers'
 import Screensaver from '../components/display/Screensaver'
-import { AdventWreath, WallMotion, countdownText } from '../components/ThemeDecor'
+import { WallMotion, adventText, countdownText } from '../components/ThemeDecor'
 import { useTheme } from '../hooks/useTheme'
 import '../components/display/wall.css'
 
@@ -226,10 +226,9 @@ function DisplayScreen() {
     <>
       <header className="wall-head">
         {/* decorations step aside while kitchen timers need the room */}
-        {theme?.advent != null && timers.timers.length === 0 && <AdventWreath lit={theme.advent} className="wall-wreath" />}
         {theme?.greeting ? (
           <div className="wall-brand themed">{theme.greeting}
-            {theme.family_name && <small>from the {theme.family_name}</small>}
+            {theme.family_name ? <small>from the {theme.family_name}</small> : adventText(theme.advent) && <small>{adventText(theme.advent)}</small>}
             {theme.countdown?.days ? <small>{countdownText(theme)}</small> : !theme.family_name && <small>HomeHub kitchen</small>}
           </div>
         ) : <div className="wall-brand">HomeHub<small>Kitchen</small></div>}

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { Check, Pin, PinOff, Tv } from 'lucide-react'
 import { Badge, Button, Field, Input, Page, PageHeader, Panel } from '../components/ui'
-import { AdventWreath } from '../components/ThemeDecor'
 import { useAuth } from '../hooks/useAuth'
 import { useTheme } from '../hooks/useTheme'
 import {
@@ -21,12 +20,11 @@ function WallPreview({ cls, dark, christmas, label }: { cls: string; dark: boole
       <div className="relative aspect-[16/9] p-[1em]"
         style={{ background: christmas ? 'linear-gradient(180deg, rgb(var(--canvas) / 0.55), rgb(var(--canvas) / 0) 18%), var(--scene-soft) center / cover, rgb(var(--canvas))' : 'rgb(var(--canvas))' }}>
         <div className="relative flex items-center gap-[0.6em]">
-          {christmas && <AdventWreath lit={2} className="-my-[0.4em] h-[3.2em] w-auto" />}
           <div className="leading-none">
             <div className="text-action" style={{ fontSize: '1.7em', fontFamily: christmas ? '"Fraunces Variable", Georgia, serif' : '"Source Serif 4", Georgia, serif', fontWeight: 560, fontVariationSettings: '"SOFT" 100, "WONK" 1' }}>
               {christmas ? 'Merry Christmas' : 'HomeHub'}
             </div>
-            <div className="mt-[0.3em] font-semibold text-ink/80" style={{ fontSize: '0.75em' }}>{christmas ? '17 days until Christmas' : 'Kitchen'}</div>
+            <div className="mt-[0.3em] font-semibold text-ink/80" style={{ fontSize: '0.75em' }}>{christmas ? 'Second week of Advent' : 'Kitchen'}</div>
           </div>
           <div className="ml-auto text-right font-semibold" style={{ fontSize: '1.6em' }}>7:42</div>
         </div>
