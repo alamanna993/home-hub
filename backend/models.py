@@ -88,6 +88,7 @@ class User(Base):
     must_change_password = Column(Boolean, default=False)     # an admin set a temporary password
     family_member_id = Column(Integer, ForeignKey("family_members.id", ondelete="SET NULL"), nullable=True, unique=True)
     account_kind = Column(String(10), default="person")       # person | service (a shared screen: no diary)
+    theme_choice = Column(String(60), nullable=True)          # their own theme: None = the family's, 'plain', 'christmas:nativity'
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

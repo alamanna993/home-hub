@@ -4,9 +4,10 @@
 
 /* Design tokens — RGB triplets so Tailwind can apply alpha (see tailwind.config.js).
    Light is the default; the `.dark` class on <html> (set by ThemeProvider and the
-   inline script in index.html) switches to dark. */
+   inline script in index.html) switches to dark. `.light` forces light on one element (a theme preview).
+   Themes (themes.css) override these per theme. */
 @layer base {
-  :root {
+  :root, .light {
     --canvas: 238 235 230;       /* #EEEBE6 warm linen */
     --surface: 250 248 245;      /* #FAF8F5 soft off-white, never pure white */
     --ink: 37 40 45;             /* #25282D */
@@ -22,6 +23,9 @@
     --danger: 180 35 24;         /* #B42318 */
     --danger-hover: 145 32 24;   /* #912018 */
     --shadow: 16 24 40;
+    --deco-1: 61 90 128;         /* a theme's decoration colours (themes.css) */
+    --deco-2: 11 122 90;
+    --deco-3: 168 112 26;
     color-scheme: light;
   }
 

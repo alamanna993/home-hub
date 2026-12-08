@@ -73,7 +73,7 @@ export function siblingsFor(pathname: string): NavItem[] | null {
   return null
 }
 
-const EXTRA: Record<string, string> = { '/chat': 'Emerald', '/settings': 'Settings', '/more': 'More', '/account': 'Your account' }
+const EXTRA: Record<string, string> = { '/chat': 'Emerald', '/settings': 'Settings', '/more': 'More', '/account': 'Your account', '/themes': 'Themes' }
 
 /** Breadcrumb for the current path: the nav group (if any) and the page name */
 export function crumbsFor(pathname: string, kind: 'person' | 'service' = 'person'): { group?: string; label: string } {

@@ -11,8 +11,9 @@ import '@fontsource/source-serif-4/400.css'
 import '@fontsource/source-serif-4/600.css'
 import '@fontsource/source-serif-4/400-italic.css'
 import App from './App'
-import { ThemeProvider } from './hooks/useTheme'
+import { AppearanceProvider } from './hooks/useAppearance'
 import './index.css'
+import './themes.css'
 
 // After a deploy, an app left open still asks for the old page files, which are gone.
 // Reload once to pick up the new version instead of showing a broken page.
@@ -29,9 +30,9 @@ window.addEventListener('vite:preloadError', (e) => {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
-      <ThemeProvider>
+      <AppearanceProvider>
         <App />
-      </ThemeProvider>
+      </AppearanceProvider>
     </BrowserRouter>
   </React.StrictMode>
 )

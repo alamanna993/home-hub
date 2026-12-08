@@ -1,12 +1,12 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { ChevronRight, LogOut, Monitor, Moon, Settings as SettingsIcon, Sun, UserCog } from 'lucide-react'
+import { ChevronRight, LogOut, Monitor, Moon, Palette, Settings as SettingsIcon, Sun, UserCog } from 'lucide-react'
 import { Page, PageHeader } from '../components/ui'
 import { DIARY, HOUSEHOLD, DISPLAY_ITEM, FAMILY_ITEM } from '../components/nav'
 import { useAuth } from '../hooks/useAuth'
-import { useTheme, type ThemePref } from '../hooks/useTheme'
+import { useAppearance, type AppearancePref } from '../hooks/useAppearance'
 import { cn } from '../lib/utils'
 
-const THEMES: { pref: ThemePref; label: string; icon: typeof Sun }[] = [
+const APPEARANCES: { pref: AppearancePref; label: string; icon: typeof Sun }[] = [
   { pref: 'system', label: 'Auto', icon: Monitor },
   { pref: 'light', label: 'Light', icon: Sun },
   { pref: 'dark', label: 'Dark', icon: Moon },
@@ -15,9 +15,10 @@ const THEMES: { pref: ThemePref; label: string; icon: typeof Sun }[] = [
 /** Phone home for everything that is not on the tab bar. */
 export default function More() {
   const { username, isAdmin, logout, kind } = useAuth()
-  const { pref, setPref } = useTheme()
+  const { pref, setPref } = useAppearance()
   const navigate = useNavigate()
   const rows = [...(kind === 'service' ? [] : [FAMILY_ITEM, ...DIARY.filter(i => i.to !== '/diary')]), ...HOUSEHOLD, DISPLAY_ITEM, { to: '/account', label: 'Your account', icon: UserCog },
+    { to: '/themes', label: 'Themes', icon: Palette },
     ...(isAdmin ? [{ to: '/settings', label: 'Settings', icon: SettingsIcon }] : [])]
 
   return (
@@ -38,8 +39,8 @@ export default function More() {
 
       <section aria-labelledby="theme-h" className="mt-6">
         <h2 id="theme-h" className="mb-2 text-xs font-medium text-muted">Appearance</h2>
-        <div role="radiogroup" aria-label="Theme" className="flex gap-1 rounded-control bg-surface p-1 ring-1 ring-line">
-          {THEMES.map(t => (
+        <div role="radiogroup" aria-label="Appearance" className="flex gap-1 rounded-control bg-surface p-1 ring-1 ring-line">
+          {APPEARANCES.map(t => (
             <button
               key={t.pref}
               type="button"

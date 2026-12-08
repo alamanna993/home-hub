@@ -217,3 +217,9 @@ button.wall-card { cursor: pointer; }
 .wall-slip-big { background: #FFF6C8; border-radius: 0.8em; border: 1px solid #EADFA4; padding: 0.4em; }
 .wall-note-board { height: 23em; width: auto; max-width: 100%; justify-self: center; }
 .wall-stacked .wall-note-board { height: auto; width: 100%; }
+
+/* themes: the greeting in place of the brand, and the Advent wreath beside it (themes.css has the colours) */
+.wall-brand.themed { color: rgb(var(--action)); white-space: nowrap; }
+.wall-brand.themed small { letter-spacing: 0.12em; }
+.wall-wreath { height: 3.2em; width: auto; flex: none; margin-right: -0.4em; }
+.wall-stacked .wall-wreath { height: 2.6em; }

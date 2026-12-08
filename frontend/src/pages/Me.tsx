@@ -19,6 +19,8 @@ import DailyVerse from '../components/DailyVerse'
 import MedsToday from '../components/MedsToday'
 import { NotePreview, PAPER, noteAge } from '../components/NoteBoard'
 import PersonAvatar from '../components/PersonAvatar'
+import { ThemeLine } from '../components/ThemeDecor'
+import { useTheme } from '../hooks/useTheme'
 import { useAuth } from '../hooks/useAuth'
 import { formatTime, getUse24 } from '../lib/time'
 import { cn } from '../lib/utils'
@@ -30,6 +32,7 @@ const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
 /** Each person's own space: their food and workouts today, their calendars, their chores. */
 export default function Me() {
   const { member, refreshMe, username } = useAuth()
+  const { mine: theme } = useTheme()
   const [data, setData] = useState<MeToday | null>(null)
   const [error, setError] = useState('')
   const [dinner, setDinner] = useState<Meal | null>(null)
@@ -70,6 +73,7 @@ export default function Me() {
         <div className="min-w-0">
           <p className="text-sm font-medium text-honey">{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
           <h1 className="truncate text-2xl font-semibold text-ink">{greeting(now.getHours())}{name ? `, ${name}` : ''}</h1>
+          <ThemeLine theme={theme} />
         </div>
       </header>
 

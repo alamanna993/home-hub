@@ -14,12 +14,14 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%233D5A80'/><path d='M8 15.5 16 9l8 6.5V24h-5.5v-5h-5v5H8z' fill='white'/></svg>" />
     <script>
-      // Apply the saved theme before first paint so there's no flash (ThemeProvider takes over after).
+      // Apply the saved appearance (light/dark) before first paint so there's no flash (ThemeProvider takes over after).
       (function () {
         var pref = 'system'
         try { pref = localStorage.getItem('hh_theme') || 'system' } catch (e) {}
         var dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
         if (dark) document.documentElement.classList.add('dark')
+        // The holiday or season theme last shown here (ThemeProvider checks it with the server)
+        try { var t = localStorage.getItem('hh_theme_class'); if (t && /^theme-[a-z0-9-]+$/.test(t)) document.documentElement.classList.add(t) } catch (e) {}
       })()
     </script>
   </head>

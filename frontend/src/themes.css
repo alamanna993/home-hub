@@ -1,0 +1,88 @@
+/* Themes: holiday and season designs (see GLOSSARY.md). Each sets the design tokens from index.css for light and
+   for dark, so light/dark (the appearance) keeps working inside every theme. The class goes on <html> (ThemeProvider
+   and the inline script in index.html) or on a preview's wrapper (the Themes page).
+   --deco-1/2/3 are the theme's decoration colours: ribbons, the wreath, falling snow and stars. */
+
+/* ── Christmas · Traditional: cranberry, pine and gold ───────────────────────── */
+.theme-christmas-traditional {
+  --canvas: 244 238 228;        /* #F4EEE4 parchment */
+  --surface: 255 252 246;
+  --ink: 38 33 30;
+  --muted: 88 80 74;
+  --line: 226 214 198;
+  --action: 158 27 35;          /* #9E1B23 cranberry */
+  --action-hover: 128 20 28;
+  --on-action: 255 255 255;
+  --honey: 160 116 22;          /* gold */
+  --deco-1: 158 27 35;
+  --deco-2: 31 94 58;           /* #1F5E3A pine */
+  --deco-3: 196 154 46;         /* #C49A2E gold */
+  color-scheme: light;
+}
+.dark.theme-christmas-traditional {
+  --canvas: 18 28 23;           /* #121C17 pine at night */
+  --surface: 26 39 32;
+  --ink: 236 230 218;
+  --muted: 176 178 168;
+  --line: 46 64 54;
+  --action: 236 122 116;        /* #EC7A74 */
+  --action-hover: 242 152 146;
+  --on-action: 24 18 18;
+  --honey: 226 182 84;
+  --deco-1: 214 72 72;
+  --deco-2: 76 160 108;
+  --deco-3: 226 190 96;
+  color-scheme: dark;
+}
+
+/* ── Christmas · Nativity: night blue and the star's gold ────────────────────── */
+.theme-christmas-nativity {
+  --canvas: 236 238 245;        /* #ECEEF5 */
+  --surface: 250 251 254;
+  --ink: 28 33 52;
+  --muted: 78 84 106;
+  --line: 214 218 232;
+  --action: 33 56 112;          /* #213870 night blue */
+  --action-hover: 24 42 88;
+  --on-action: 255 255 255;
+  --honey: 150 112 20;
+  --deco-1: 33 56 112;
+  --deco-2: 182 140 40;         /* star gold */
+  --deco-3: 120 96 160;
+  color-scheme: light;
+}
+.dark.theme-christmas-nativity {
+  --canvas: 11 17 34;           /* #0B1122 the night sky */
+  --surface: 19 28 52;
+  --ink: 232 230 240;
+  --muted: 170 174 196;
+  --line: 38 50 82;
+  --action: 232 196 102;        /* #E8C466 gold */
+  --action-hover: 240 210 130;
+  --on-action: 20 22 34;
+  --honey: 232 196 102;
+  --deco-1: 120 150 220;
+  --deco-2: 232 196 102;
+  --deco-3: 180 160 230;
+  color-scheme: dark;
+}
+
+/* ── Decorations shared by every theme ───────────────────────────────────────── */
+
+/* A slim band under the app's top bar */
+.theme-ribbon { height: 6px; flex-shrink: 0;
+  background: repeating-linear-gradient(90deg, rgb(var(--deco-1)) 0 22px, rgb(var(--deco-3)) 22px 26px, rgb(var(--deco-2)) 26px 48px, rgb(var(--deco-3)) 48px 52px); }
+.theme-christmas-nativity .theme-ribbon {
+  background: linear-gradient(90deg, rgb(var(--deco-1)), rgb(var(--deco-2)) 50%, rgb(var(--deco-1))); }
+
+/* Falling snow or drifting stars: the wall and the screensaver only, never phones */
+.theme-snow { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+.theme-snow i { position: absolute; top: -4%; border-radius: 50%; background: rgb(var(--deco-snow, 255 255 255) / 0.85);
+  animation: theme-fall linear infinite; will-change: transform; }
+.theme-snow.stars i { background: rgb(var(--deco-2)); border-radius: 0;
+  clip-path: polygon(50% 0, 61% 38%, 100% 50%, 61% 62%, 50% 100%, 39% 62%, 0 50%, 39% 38%); animation-name: theme-drift; }
+html:not(.dark) .theme-snow:not(.stars) i { background: rgb(var(--deco-2) / 0.28); }
+@keyframes theme-fall { to { transform: translate3d(var(--sway, 3vw), 108vh, 0); } }
+@keyframes theme-drift { 0% { transform: translate3d(0, 0, 0) scale(0.6); opacity: 0; } 15% { opacity: 0.9; }
+  100% { transform: translate3d(var(--sway, 6vw), 108vh, 0) scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .theme-snow { display: none; } }

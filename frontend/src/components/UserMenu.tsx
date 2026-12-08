@@ -1,24 +1,25 @@
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, LogOut, Settings, UserCog } from 'lucide-react'
+import { ChevronDown, LogOut, Palette, Settings, UserCog } from 'lucide-react'
 import { Menu, type MenuEntry } from './ui'
 import { useAuth } from '../hooks/useAuth'
-import { useThemeMenuItems } from './ThemeToggle'
+import { useAppearanceMenuItems } from './AppearanceToggle'
 import { cn } from '../lib/utils'
 
 /** Avatar menu: who's signed in, settings, sign out. `compact` (phones) hides the
- *  name and folds the theme picker in, since there's no room for a separate toggle. */
+ *  name and folds the light/dark picker in, since there's no room for a separate toggle. */
 export default function UserMenu({ compact }: { compact?: boolean }) {
   const { username, isAdmin, logout } = useAuth()
   const navigate = useNavigate()
-  const themeItems = useThemeMenuItems()
+  const themeItems = useAppearanceMenuItems()
   const name = username || 'Account'
   const initials = name.slice(0, 2).toUpperCase()
 
   const items: MenuEntry[] = [
     { heading: <>Signed in as <span className="text-ink">{name}</span></> },
-    ...(compact ? [{ separator: true } as const, { heading: 'Theme' }, ...themeItems] : []),
+    ...(compact ? [{ separator: true } as const, { heading: 'Appearance' }, ...themeItems] : []),
     { separator: true },
     { label: 'Your account', icon: UserCog, onSelect: () => navigate('/account') },
+    { label: 'Themes', icon: Palette, onSelect: () => navigate('/themes') },
     ...(isAdmin ? [{ label: 'Settings', icon: Settings, onSelect: () => navigate('/settings') }] : []),
     { separator: true },
     { label: 'Sign out', icon: LogOut, onSelect: () => { logout(); navigate('/login', { replace: true }) } },

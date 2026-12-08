@@ -2,7 +2,7 @@ from fastapi import FastAPI, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base, settings as app_settings
 from routers import items, locations, categories, chat, calendar, meals, chores, family, recipes, media, shopping, diary
-from routers import msgraph_router, scripture, display, me, rewards, memory, notes, meds, assistant_diary
+from routers import msgraph_router, scripture, display, me, rewards, memory, notes, meds, assistant_diary, themes
 from routers import auth as auth_router
 from routers import settings as settings_router
 from models import Category, Location, User, Setting
@@ -62,6 +62,7 @@ app.include_router(display.router, dependencies=[Depends(get_current_user)])   #
 app.include_router(display.countdown_router, dependencies=[Depends(get_current_user)])
 app.include_router(me.router)   # each person's own space; guards itself (the bot's key is refused)
 app.include_router(scripture.router)  # each route signs the person in (their own version)
+app.include_router(themes.router)   # holiday and season designs: the family's and each person's own
 
 
 def seed_defaults(db: Session):
@@ -191,6 +192,7 @@ def run_migrations():
                           "REFERENCES family_members(id) ON DELETE SET NULL"))
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS users_family_member_key ON users (family_member_id)"))
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS account_kind VARCHAR(10) DEFAULT 'person'"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_choice VARCHAR(60)"))
         conn.execute(text("ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS people JSON"))
         conn.execute(text("ALTER TABLE family_members ADD COLUMN IF NOT EXISTS earns_coins BOOLEAN DEFAULT FALSE"))
         conn.execute(text("ALTER TABLE chores ADD COLUMN IF NOT EXISTS part VARCHAR(20) DEFAULT 'anytime'"))

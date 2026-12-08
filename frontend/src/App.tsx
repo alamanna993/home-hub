@@ -5,6 +5,7 @@ import { Toaster } from 'react-hot-toast'
 import { MotionConfig } from 'framer-motion'
 import axios from 'axios'
 import { AuthProvider, useAuth } from './hooks/useAuth'
+import { ThemeProvider, useTheme } from './hooks/useTheme'
 import { EmeraldChatProvider } from './hooks/useEmeraldChat'
 import ProtectedRoute from './components/ProtectedRoute'
 import Sidebar from './components/Sidebar'
@@ -37,11 +38,13 @@ const Shopping = lazy(() => import('./pages/Shopping'))
 const Diary = lazy(() => import('./pages/Diary'))
 const More = lazy(() => import('./pages/More'))
 const Display = lazy(() => import('./pages/Display'))
+const Themes = lazy(() => import('./pages/Themes'))
 
 function AppLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { isAdmin } = useAuth()
+  const { current: theme } = useTheme()
 
   useEffect(() => {
     if (!isAdmin) return  // only admins run (or re-run) the setup wizard
@@ -61,6 +64,7 @@ function AppLayout() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <MobileTopBar />
           <TopBar />
+          {theme?.id && <div className="theme-ribbon" aria-hidden />}
           <GroupSwitcher />
           <main className="min-w-0 flex-1 overflow-y-auto">
             <PageErrorBoundary path={pathname}>
@@ -85,6 +89,7 @@ function AppLayout() {
               <Route path="/more" element={<More />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/account" element={<Account />} />
+              <Route path="/themes" element={<Themes />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
             </Suspense>
@@ -103,6 +108,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AuthProvider>
+      <ThemeProvider>
         <Toaster
           position="top-center"
           toastOptions={{
@@ -136,6 +142,7 @@ export default function App() {
             </ProtectedRoute>
           } />
         </Routes>
+      </ThemeProvider>
       </AuthProvider>
     </MotionConfig>
   )

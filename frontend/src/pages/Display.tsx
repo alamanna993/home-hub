@@ -18,6 +18,8 @@ import {
 } from '../components/display/cards'
 import { TimerBanner, TimerChips, TimerSheet, unlockSound, useTimers } from '../components/display/timers'
 import Screensaver from '../components/display/Screensaver'
+import { AdventWreath, WallMotion, countdownText } from '../components/ThemeDecor'
+import { useTheme } from '../hooks/useTheme'
 import '../components/display/wall.css'
 
 const NIGHT_FROM = 22   // dim from 10pm
@@ -107,6 +109,7 @@ type Sheet = null | { kind: 'note' } | { kind: 'memory' } | { kind: 'timer' } | 
 
 function DisplayScreen() {
   const { openPanel } = useEmeraldChat()
+  const { wall: theme, refresh: refreshTheme } = useTheme()
   const awake = useAwake()
   const stage = useStage()
   const timers = useTimers()
@@ -133,6 +136,7 @@ function DisplayScreen() {
     const day = new Date()
     const start = new Date(day); start.setHours(0, 0, 0, 0)
     const end = new Date(start); end.setDate(end.getDate() + 1)
+    refreshTheme()   // every minute, so a theme tried from the Themes page shows quickly
     getChores().then(setChores).catch(() => {})
     getRewards().then(setShop).catch(() => {})
     getMemory().then(setMemory).catch(() => {})
@@ -146,7 +150,7 @@ function DisplayScreen() {
       if (dinner?.recipe_id) getRecipe(dinner.recipe_id).then(setDinnerRecipe).catch(() => {})
       else setDinnerRecipe(null)
     }).catch(() => {})
-  }, [])
+  }, [refreshTheme])
   const loadSlow = useCallback(() => {
     getWeather().then(setWeather).catch(() => {})
     getUpcoming().then(setUpcoming).catch(() => {})
@@ -221,7 +225,12 @@ function DisplayScreen() {
   const body = (
     <>
       <header className="wall-head">
-        <div className="wall-brand">HomeHub<small>Kitchen</small></div>
+        {theme?.advent != null && <AdventWreath lit={theme.advent} className="wall-wreath" />}
+        {theme?.greeting ? (
+          <div className="wall-brand themed">{theme.greeting}
+            <small>{[theme.family_name && `from the ${theme.family_name}`, theme.countdown?.days ? countdownText(theme) : null].filter(Boolean).join(' · ') || 'HomeHub kitchen'}</small>
+          </div>
+        ) : <div className="wall-brand">HomeHub<small>Kitchen</small></div>}
         <button type="button" className="wall-pillbtn" onClick={() => { unlockSound(); setSheet({ kind: 'timer' }) }}>
           <Timer className="h-[1.3em] w-[1.3em]" aria-hidden /> Timer
         </button>
@@ -283,7 +292,7 @@ function DisplayScreen() {
       {sheet?.kind === 'family' && <FamilyView people={people} onClose={close} onOpen={name => setSheet({ kind: 'person', name })} />}
       {saver && (
         <Screensaver now={now} weather={weather} events={events} dinner={dinner} dinnerRecipe={dinnerRecipe} upcoming={upcoming}
-          people={people} verse={verse} onWake={() => { lastTouch.current = Date.now(); setSaver(false) }} />
+          people={people} verse={verse} theme={stage ? theme : null} onWake={() => { lastTouch.current = Date.now(); setSaver(false) }} />
       )}
       <TimerBanner t={timers} />
     </>
@@ -295,6 +304,7 @@ function DisplayScreen() {
       onPointerDownCapture={() => { lastTouch.current = Date.now(); unlockSound(); if (night) setWakeUntil(Date.now() + 2 * 60 * 1000) }}
       onKeyDownCapture={() => { lastTouch.current = Date.now() }}
     >
+      {stage && <WallMotion theme={theme} />}
       {stage ? (
         <div className="wall-stage" style={{ transform: `translate(${stage.x}px, ${stage.y}px) scale(${stage.s})` }}>{body}</div>
       ) : (

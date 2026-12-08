@@ -137,8 +137,19 @@ def passage(reference: str, version: str | None = None) -> dict:
     return {"reference": m.group(1) if m else head, "version": m.group(2) if m else "", "verses": verses}
 
 
+# December 1 to 25: the Christmas story, one passage a day, from the prophets to the manger
+CHRISTMAS = [
+    "Isaiah 9:2", "Isaiah 7:14", "Micah 5:2", "Isaiah 9:6-7", "Isaiah 11:1-2", "Jeremiah 23:5-6",
+    "Isaiah 40:3-5", "Luke 1:30-33", "Luke 1:46-49", "Luke 1:76-79", "Matthew 1:20-21", "Matthew 1:22-23",
+    "Galatians 4:4-5", "John 1:1-5", "John 1:9-12", "John 1:14", "Philippians 2:5-8", "Colossians 1:15-17",
+    "Hebrews 1:1-3", "1 John 4:9-10", "Luke 2:1-5", "Luke 2:6-7", "Luke 2:8-9", "Luke 2:13-14", "Luke 2:10-11",
+]
+
+
 def daily_reference(day: datetime.date | None = None) -> str:
     day = day or datetime.date.today()
+    if day.month == 12 and day.day <= len(CHRISTMAS):
+        return CHRISTMAS[day.day - 1]
     return DAILY[day.toordinal() % len(DAILY)]
 
 

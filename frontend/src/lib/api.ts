@@ -675,3 +675,43 @@ export const takeMed = (id: number, slot?: string | null, status: 'taken' | 'ski
 export const undoMed = (id: number, slot: string) =>
   api.delete<{ medicine: Medicine; today: MedDose[] }>(`/meds/${id}/dose`, { params: { slot } }).then(r => r.data)
 export const getMedHistory = (days = 14) => api.get<MedHistory>('/meds/history', { params: { days } }).then(r => r.data)
+
+// ── Themes: holiday and season designs (see GLOSSARY.md) ─────────────────────────
+/** The theme showing for someone or on the wall right now. id null = the plain look */
+export interface ResolvedTheme {
+  id: string | null; variant: string | null; name: string; variant_name: string | null
+  /** CSS class for <html> or a preview wrapper ('' for the plain look) */
+  class: string
+  source: 'trial' | 'pinned' | 'holiday' | 'season' | 'birthday' | 'personal' | 'plain'
+  greeting: string | null; family_name: string | null
+  countdown: { title: string; day: string; days: number } | null
+  /** Advent wreath candles lit (0–5); null outside Advent and Christmas */
+  advent: number | null
+  /** Snow, stars and the like on the wall */
+  motion: boolean
+  trial_until?: string
+}
+export interface ThemeEntry {
+  id: string; name: string; kind: 'holiday' | 'season' | 'birthday'; when: string | null
+  variants: { id: string; name: string; class: string }[]
+  family_variant: string; approved: boolean; in_window: boolean
+}
+export interface FamilyThemeSettings {
+  pinned: { id: string; variant?: string | null } | null
+  seasons: boolean; motion: boolean; family_name: string
+  trial: { id: string; variant?: string | null; until: string } | null
+}
+export interface ThemeCatalog {
+  themes: ThemeEntry[]; family: FamilyThemeSettings
+  /** choice: 'family', 'plain' or '<theme>:<variant>' */
+  mine: { choice: string; kind: string; variant: string | null }
+}
+export const getCurrentThemes = () => api.get<{ wall: ResolvedTheme; mine: ResolvedTheme }>('/themes/current').then(r => r.data)
+export const getThemeCatalog = () => api.get<ThemeCatalog>('/themes/catalog').then(r => r.data)
+export const putFamilyThemes = (data: {
+  pinned?: { id: string; variant?: string | null }; unpin?: boolean; variants?: Record<string, string>
+  approved?: Record<string, boolean>; seasons?: boolean; motion?: boolean; family_name?: string
+}) => api.put('/themes/family', data).then(r => r.data)
+export const tryThemeOnWall = (id: string, variant?: string | null) => api.post('/themes/trial', { id, variant }).then(r => r.data)
+export const stopThemeTrial = () => api.delete('/themes/trial').then(r => r.data)
+export const putMyTheme = (choice: string) => api.put<{ choice: string; mine: ResolvedTheme }>('/themes/mine', { choice }).then(r => r.data)

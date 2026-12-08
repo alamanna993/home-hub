@@ -1,47 +1,53 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
+import { getCurrentThemes, type ResolvedTheme } from '../lib/api'
+import { useAuth } from './useAuth'
 
-export type ThemePref = 'system' | 'light' | 'dark'
+/** The theme (holiday or season design) on show. Light or dark is the appearance, see useAppearance. */
 interface ThemeContext {
-  pref: ThemePref
-  resolved: 'light' | 'dark'
-  setPref: (p: ThemePref) => void
+  /** What this login sees in the app */
+  mine: ResolvedTheme | null
+  /** What the kitchen wall shows (a trial included) */
+  wall: ResolvedTheme | null
+  /** The one on screen now: the wall's on /display, otherwise this login's */
+  current: ResolvedTheme | null
+  refresh: () => void
 }
 
-const KEY = 'hh_theme'
-const media = () => window.matchMedia('(prefers-color-scheme: dark)')
+const KEY = 'hh_theme_class'   // read by the inline script in index.html so a theme shows before first paint
 const Ctx = createContext<ThemeContext | null>(null)
 
-function readPref(): ThemePref {
-  try {
-    const v = localStorage.getItem(KEY)
-    if (v === 'light' || v === 'dark' || v === 'system') return v
-  } catch { /* storage blocked — follow the device */ }
-  return 'system'
+function apply(cls: string) {
+  const html = document.documentElement
+  html.classList.forEach(c => { if (c.startsWith('theme-') && c !== cls) html.classList.remove(c) })
+  if (cls) html.classList.add(cls)
+  try { if (cls) localStorage.setItem(KEY, cls); else localStorage.removeItem(KEY) } catch { /* fine */ }
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [pref, setPrefState] = useState<ThemePref>(readPref)
-  const [systemDark, setSystemDark] = useState(() => media().matches)
+  const { token } = useAuth()
+  const { pathname } = useLocation()
+  const [themes, setThemes] = useState<{ wall: ResolvedTheme; mine: ResolvedTheme } | null>(null)
 
-  useEffect(() => {
-    const mq = media()
-    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
+  const refresh = useCallback(() => {
+    if (!localStorage.getItem('hh_token')) return
+    getCurrentThemes().then(setThemes).catch(() => { /* keep what's showing */ })
   }, [])
 
-  const resolved = pref === 'system' ? (systemDark ? 'dark' : 'light') : pref
-
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', resolved === 'dark')
-  }, [resolved])
+    if (!token) { setThemes(null); apply(''); return }
+    refresh()
+    const id = setInterval(refresh, 15 * 60_000)     // a new day can bring a new theme
+    const onShow = () => { if (document.visibilityState === 'visible') refresh() }
+    document.addEventListener('visibilitychange', onShow)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onShow) }
+  }, [token, refresh])
 
-  function setPref(p: ThemePref) {
-    setPrefState(p)
-    try { localStorage.setItem(KEY, p) } catch { /* not persisted; still applies this session */ }
-  }
+  const onWall = pathname.startsWith('/display')
+  const current = themes ? (onWall ? themes.wall : themes.mine) : null
+  useEffect(() => { if (current) apply(current.class) }, [current?.class])
 
-  return <Ctx.Provider value={{ pref, resolved, setPref }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ mine: themes?.mine ?? null, wall: themes?.wall ?? null, current, refresh }}>{children}</Ctx.Provider>
 }
 
 export function useTheme() {

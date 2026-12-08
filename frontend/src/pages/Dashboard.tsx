@@ -13,6 +13,8 @@ import { EmeraldMark } from '../components/EmeraldMark'
 import DailyVerse from '../components/DailyVerse'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
 import { useAuth } from '../hooks/useAuth'
+import { useTheme } from '../hooks/useTheme'
+import { ThemeLine } from '../components/ThemeDecor'
 import { cn, daysLeftText } from '../lib/utils'
 import { getUse24, formatTime, localIso } from '../lib/time'
 import { getDiaryDay, todayYmd, type DaySummary } from '../lib/diary'
@@ -27,6 +29,7 @@ function greeting(hour: number) {
 
 /** Today: tonight's dinner, what's on, who has what to do, and what Emerald noticed. */
 export default function Dashboard() {
+  const { current: theme } = useTheme()
   const navigate = useNavigate()
   const { openPanel } = useEmeraldChat()
   const { username } = useAuth()
@@ -131,6 +134,7 @@ export default function Dashboard() {
       <header>
         <p className="text-sm font-medium text-honey">{dateText}</p>
         <h1 className="text-2xl font-semibold text-ink">{greeting(now.getHours())}{username ? `, ${username}` : ''}</h1>
+        <ThemeLine theme={theme} />
       </header>
 
       <DailyVerse />

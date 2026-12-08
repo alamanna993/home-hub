@@ -5,10 +5,10 @@ import { crumbsFor } from './nav'
 import { useAuth } from '../hooks/useAuth'
 import { EmeraldMark } from './EmeraldMark'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
-import ThemeToggle from './ThemeToggle'
+import AppearanceToggle from './AppearanceToggle'
 import UserMenu from './UserMenu'
 
-/** Desktop header: where you are, the Ask Emerald bar, theme, account. */
+/** Desktop header: where you are, the Ask Emerald bar, appearance, account. */
 export default function TopBar() {
   const { pathname } = useLocation()
   const { kind } = useAuth()
@@ -39,7 +39,7 @@ export default function TopBar() {
       </button>
 
       <div className="flex items-center gap-1">
-        <ThemeToggle />
+        <AppearanceToggle />
         <UserMenu />
       </div>
     </header>
