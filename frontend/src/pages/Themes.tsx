@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { Check, Pin, PinOff, Tv } from 'lucide-react'
 import { Badge, Button, Field, Input, Page, PageHeader, Panel } from '../components/ui'
-import { AdventWreath, Garland, NativityScene } from '../components/ThemeDecor'
+import { AdventWreath } from '../components/ThemeDecor'
 import { useAuth } from '../hooks/useAuth'
 import { useTheme } from '../hooks/useTheme'
 import {
@@ -16,29 +16,25 @@ const clock = (iso: string) => new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toL
 /** A small picture of the kitchen wall in one theme, light or dark. The classes scope the theme's colours to it. */
 function WallPreview({ cls, dark, christmas, label }: { cls: string; dark: boolean; christmas: boolean; label: string }) {
   return (
-    <div className={cn(dark ? 'dark' : 'light', cls, 'overflow-hidden rounded-control border border-line bg-canvas text-ink')}
+    <div className={cn(dark ? 'dark' : 'light', cls, 'overflow-hidden rounded-control border border-line text-ink')}
       role="img" aria-label={label} style={{ fontSize: 9 }}>
       <div className="relative aspect-[16/9] p-[1em]"
-        style={christmas ? { backgroundImage: cls.endsWith('nativity')
-          ? 'radial-gradient(ellipse 70% 45% at 50% 0%, rgb(var(--deco-2) / 0.16), transparent 70%)'
-          : 'linear-gradient(180deg, rgb(var(--deco-2) / 0.10), transparent 45%)' } : undefined}>
-        {christmas && cls.endsWith('traditional') && <Garland className="absolute left-0 right-0 top-0 h-[1em] w-full" />}
+        style={{ background: christmas ? 'linear-gradient(180deg, rgb(var(--canvas) / 0.55), rgb(var(--canvas) / 0) 18%), var(--scene-soft) center / cover, rgb(var(--canvas))' : 'rgb(var(--canvas))' }}>
         <div className="relative flex items-center gap-[0.6em]">
-          {christmas && <AdventWreath lit={2} className="h-[2.6em] w-auto" />}
+          {christmas && <AdventWreath lit={2} className="-my-[0.4em] h-[3.2em] w-auto" />}
           <div className="leading-none">
-            <div className="font-semibold text-action" style={{ fontSize: '1.5em', fontFamily: '"Source Serif 4", Georgia, serif' }}>
+            <div className="text-action" style={{ fontSize: '1.7em', fontFamily: christmas ? '"Fraunces Variable", Georgia, serif' : '"Source Serif 4", Georgia, serif', fontWeight: 560, fontVariationSettings: '"SOFT" 100, "WONK" 1' }}>
               {christmas ? 'Merry Christmas' : 'HomeHub'}
             </div>
-            <div className="mt-[0.3em] text-muted" style={{ fontSize: '0.75em' }}>{christmas ? '17 days until Christmas' : 'Kitchen'}</div>
+            <div className="mt-[0.3em] font-semibold text-ink/80" style={{ fontSize: '0.75em' }}>{christmas ? '17 days until Christmas' : 'Kitchen'}</div>
           </div>
-          {christmas && cls.endsWith('nativity') && <NativityScene className="ml-auto h-[3.2em] w-auto" />}
-          <div className={cn('text-right font-semibold', !(christmas && cls.endsWith('nativity')) && 'ml-auto')} style={{ fontSize: '1.6em' }}>7:42</div>
+          <div className="ml-auto text-right font-semibold" style={{ fontSize: '1.6em' }}>7:42</div>
         </div>
-        {christmas && <div className="theme-ribbon relative mt-[0.6em]" style={{ height: '0.45em' }} />}
-        <div className="relative mt-[0.7em] grid grid-cols-3 gap-[0.6em]">
+        <div className="relative mt-[0.9em] grid grid-cols-3 gap-[0.6em]">
           {[0, 1, 2].map(i => (
-            <div key={i} className="space-y-[0.45em] rounded-[0.6em] border border-line bg-surface p-[0.7em]">
-              <div className="h-[0.5em] w-1/2 rounded bg-muted/50" />
+            <div key={i} className="space-y-[0.45em] rounded-[0.6em] border border-white/30 p-[0.7em] shadow-lg"
+              style={{ background: christmas ? 'rgb(var(--surface) / var(--glass))' : 'rgb(var(--surface))' }}>
+              <div className="h-[0.6em] w-1/2 rounded bg-action/70" />
               <div className="h-[0.5em] w-5/6 rounded bg-ink/70" />
               <div className="h-[0.5em] w-2/3 rounded bg-ink/40" />
               {i === 1 && <div className="h-[1.3em] w-3/5 rounded-full bg-action" />}
@@ -143,7 +139,7 @@ export default function Themes() {
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="text-sm font-medium text-ink">Motion on the wall</p>
-                <p className="text-ui text-muted">Falling snow, drifting stars. Only on the kitchen wall and its screensaver, never on phones.</p>
+                <p className="text-ui text-muted">Falling snow by the fire, twinkling stars over Bethlehem. Only on the kitchen wall and its screensaver, never on phones.</p>
               </div>
               <Switch label="Motion on the wall" checked={fam.motion} onChange={v => run('motion', () => putFamilyThemes({ motion: v }))} />
             </div>

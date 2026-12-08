@@ -18,7 +18,7 @@ import {
 } from '../components/display/cards'
 import { TimerBanner, TimerChips, TimerSheet, unlockSound, useTimers } from '../components/display/timers'
 import Screensaver from '../components/display/Screensaver'
-import { AdventWreath, WallDecor, WallMotion, countdownText } from '../components/ThemeDecor'
+import { AdventWreath, WallMotion, countdownText } from '../components/ThemeDecor'
 import { useTheme } from '../hooks/useTheme'
 import '../components/display/wall.css'
 
@@ -224,7 +224,6 @@ function DisplayScreen() {
 
   const body = (
     <>
-      <WallDecor theme={theme} where="top" />
       <header className="wall-head">
         {/* decorations step aside while kitchen timers need the room */}
         {theme?.advent != null && timers.timers.length === 0 && <AdventWreath lit={theme.advent} className="wall-wreath" />}
@@ -241,7 +240,6 @@ function DisplayScreen() {
           <PencilLine className="h-[1.3em] w-[1.3em]" aria-hidden /> Note
         </button>
         <TimerChips t={timers} onOpen={() => setSheet({ kind: 'timer' })} />
-        {timers.timers.length === 0 && <WallDecor theme={theme} where="header" />}
         <WeatherNow w={weather} />
         <div className="wall-clock">
           <b>{time.replace(/\s?[AP]M$/i, '')}</b>

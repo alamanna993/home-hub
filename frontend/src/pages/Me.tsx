@@ -19,7 +19,7 @@ import DailyVerse from '../components/DailyVerse'
 import MedsToday from '../components/MedsToday'
 import { NotePreview, PAPER, noteAge } from '../components/NoteBoard'
 import PersonAvatar from '../components/PersonAvatar'
-import { ThemeLine } from '../components/ThemeDecor'
+import { ThemeBanner } from '../components/ThemeDecor'
 import { useTheme } from '../hooks/useTheme'
 import { useAuth } from '../hooks/useAuth'
 import { formatTime, getUse24 } from '../lib/time'
@@ -68,14 +68,15 @@ export default function Me() {
 
   return (
     <Page className="space-y-5">
-      <header className="flex items-center gap-3">
-        {data?.member && <PersonAvatar name={data.member.name} icon={data.member.icon} photo={data.member.photo_url} size={52} />}
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-honey">{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-          <h1 className="truncate text-2xl font-semibold text-ink">{greeting(now.getHours())}{name ? `, ${name}` : ''}</h1>
-          <ThemeLine theme={theme} />
-        </div>
-      </header>
+      <ThemeBanner theme={theme}>
+        <header className="flex items-center gap-3">
+          {data?.member && <PersonAvatar name={data.member.name} icon={data.member.icon} photo={data.member.photo_url} size={52} />}
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-honey">{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+            <h1 className="truncate text-2xl font-semibold text-ink">{greeting(now.getHours())}{name ? `, ${name}` : ''}</h1>
+          </div>
+        </header>
+      </ThemeBanner>
 
       {/* Today's scripture first, in her own version (kept on the phone too, so it shows even offline) */}
       <DailyVerse />

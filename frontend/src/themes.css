@@ -1,88 +1,141 @@
 /* Themes: holiday and season designs (see GLOSSARY.md). Each sets the design tokens from index.css for light and
    for dark, so light/dark (the appearance) keeps working inside every theme. The class goes on <html> (ThemeProvider
    and the inline script in index.html) or on a preview's wrapper (the Themes page).
-   --deco-1/2/3 are the theme's decoration colours: ribbons, the wreath, falling snow and stars. */
 
-/* ── Christmas · Traditional: cranberry, pine and gold ───────────────────────── */
-.theme-christmas-traditional {
-  --canvas: 244 238 228;        /* #F4EEE4 parchment */
-  --surface: 255 252 246;
-  --ink: 38 33 30;
-  --muted: 88 80 74;
-  --line: 226 214 198;
-  --action: 158 27 35;          /* #9E1B23 cranberry */
-  --action-hover: 128 20 28;
+   A theme is mostly its painted scene: a room or a landscape behind the app and the kitchen wall.
+     --scene        the sharp painting (the wall's screensaver, page banners)
+     --scene-soft   the same painting out of focus (behind the wall's cards and the app), so text stays readable
+     --scene-tall   a portrait painting for phones held upright
+     --glass        how much of a card's own colour covers the scene (0 to 1)
+   Light gets the daytime painting, dark the night one. */
+
+/* ── Christmas · Traditional: a living room by the fire ─────────────────────────────────────────────────────── */
+.theme-christmas-traditional {          /* a snowy morning */
+  --canvas: 240 237 233;
+  --surface: 253 251 248;
+  --ink: 44 30 28;
+  --muted: 102 86 80;
+  --line: 222 212 204;
+  --action: 150 28 38;                  /* cranberry */
+  --action-hover: 122 20 30;
   --on-action: 255 255 255;
-  --honey: 160 116 22;          /* gold */
-  --deco-1: 158 27 35;
-  --deco-2: 31 94 58;           /* #1F5E3A pine */
-  --deco-3: 196 154 46;         /* #C49A2E gold */
+  --honey: 150 104 24;
+  --deco-1: 150 28 38;
+  --deco-2: 31 94 58;                   /* fir */
+  --deco-3: 190 146 52;                 /* brass */
+  --glass: 0.74;
+  --scene: url('./assets/themes/fire-day.webp');
+  --scene-soft: url('./assets/themes/fire-day-soft.webp');
+  --scene-tall: url('./assets/themes/fire-day-tall.webp');
+  --scene-tall-soft: url('./assets/themes/fire-day-tall-soft.webp');
+  --emerald: 31 94 58;
+  --on-emerald: 255 255 255;
   color-scheme: light;
 }
-.dark.theme-christmas-traditional {
-  --canvas: 18 28 23;           /* #121C17 pine at night */
-  --surface: 26 39 32;
-  --ink: 236 230 218;
-  --muted: 176 178 168;
-  --line: 46 64 54;
-  --action: 236 122 116;        /* #EC7A74 */
-  --action-hover: 242 152 146;
-  --on-action: 24 18 18;
-  --honey: 226 182 84;
-  --deco-1: 214 72 72;
-  --deco-2: 76 160 108;
-  --deco-3: 226 190 96;
+.dark.theme-christmas-traditional {     /* Christmas Eve, by firelight */
+  --canvas: 24 18 14;
+  --surface: 38 28 22;
+  --ink: 247 236 218;
+  --muted: 200 180 158;
+  --line: 74 56 44;
+  --action: 242 168 84;                 /* ember */
+  --action-hover: 248 190 120;
+  --on-action: 32 18 10;
+  --honey: 238 192 100;
+  --deco-1: 204 58 60;
+  --deco-2: 84 150 104;
+  --deco-3: 238 192 100;
+  --glass: 0.7;
+  --scene: url('./assets/themes/fire-night.webp');
+  --scene-soft: url('./assets/themes/fire-night-soft.webp');
+  --scene-tall: url('./assets/themes/fire-night-tall.webp');
+  --scene-tall-soft: url('./assets/themes/fire-night-tall-soft.webp');
+  --emerald: 44 104 70;
+  --on-emerald: 247 236 218;
   color-scheme: dark;
 }
 
-/* ── Christmas · Nativity: night blue and the star's gold ────────────────────── */
-.theme-christmas-nativity {
-  --canvas: 236 238 245;        /* #ECEEF5 */
-  --surface: 250 251 254;
-  --ink: 28 33 52;
-  --muted: 78 84 106;
-  --line: 214 218 232;
-  --action: 33 56 112;          /* #213870 night blue */
-  --action-hover: 24 42 88;
+/* ── Christmas · Nativity: the hills of Bethlehem under the star ────────────────────────────────────────────── */
+.theme-christmas-nativity {             /* first light */
+  --canvas: 239 236 242;
+  --surface: 251 250 252;
+  --ink: 34 32 54;
+  --muted: 88 84 108;
+  --line: 220 214 228;
+  --action: 58 56 128;                  /* dusk indigo */
+  --action-hover: 44 42 104;
   --on-action: 255 255 255;
-  --honey: 150 112 20;
-  --deco-1: 33 56 112;
-  --deco-2: 182 140 40;         /* star gold */
-  --deco-3: 120 96 160;
+  --honey: 150 108 24;
+  --deco-1: 58 56 128;
+  --deco-2: 196 150 50;                 /* the star */
+  --deco-3: 150 130 190;
+  --glass: 0.74;
+  --scene: url('./assets/themes/beth-dawn.webp');
+  --scene-soft: url('./assets/themes/beth-dawn-soft.webp');
+  --scene-tall: url('./assets/themes/beth-dawn-tall.webp');
+  --scene-tall-soft: url('./assets/themes/beth-dawn-tall-soft.webp');
+  --emerald: 58 56 128;
+  --on-emerald: 255 255 255;
   color-scheme: light;
 }
-.dark.theme-christmas-nativity {
-  --canvas: 11 17 34;           /* #0B1122 the night sky */
-  --surface: 19 28 52;
-  --ink: 232 230 240;
-  --muted: 170 174 196;
-  --line: 38 50 82;
-  --action: 232 196 102;        /* #E8C466 gold */
-  --action-hover: 240 210 130;
+.dark.theme-christmas-nativity {        /* the holy night */
+  --canvas: 10 16 32;
+  --surface: 18 27 50;
+  --ink: 238 234 244;
+  --muted: 176 178 202;
+  --line: 40 52 86;
+  --action: 236 200 108;                /* lantern gold */
+  --action-hover: 244 216 140;
   --on-action: 20 22 34;
-  --honey: 232 196 102;
+  --honey: 236 200 108;
   --deco-1: 120 150 220;
-  --deco-2: 232 196 102;
+  --deco-2: 236 200 108;
   --deco-3: 180 160 230;
+  --glass: 0.7;
+  --scene: url('./assets/themes/beth-night.webp');
+  --scene-soft: url('./assets/themes/beth-night-soft.webp');
+  --scene-tall: url('./assets/themes/beth-night-tall.webp');
+  --scene-tall-soft: url('./assets/themes/beth-night-tall-soft.webp');
+  --emerald: 196 160 72;
+  --on-emerald: 20 22 34;
   color-scheme: dark;
 }
 
-/* ── Decorations shared by every theme ───────────────────────────────────────── */
+/* ── The scene behind the app ───────────────────────────────────────────────────────────────────────────────── */
+/* The painting sits behind every page, mostly covered by the page colour so lists and forms stay calm; the
+   page banner (below) is where it shows in full. */
+.theme-app { background: linear-gradient(rgb(var(--canvas) / 0.86), rgb(var(--canvas) / 0.93)), var(--scene-soft) center / cover no-repeat, rgb(var(--canvas)); }
+@media (max-aspect-ratio: 4/5) {
+  .theme-app { background: linear-gradient(rgb(var(--canvas) / 0.86), rgb(var(--canvas) / 0.93)), var(--scene-tall-soft) center / cover no-repeat, rgb(var(--canvas)); }
+}
 
-/* A slim band under the app's top bar */
-.theme-ribbon { height: 6px; flex-shrink: 0;
-  background: repeating-linear-gradient(90deg, rgb(var(--deco-1)) 0 22px, rgb(var(--deco-3)) 22px 26px, rgb(var(--deco-2)) 26px 48px, rgb(var(--deco-3)) 48px 52px); }
-.theme-christmas-nativity .theme-ribbon {
-  background: linear-gradient(90deg, rgb(var(--deco-1)), rgb(var(--deco-2)) 50%, rgb(var(--deco-1))); }
+/* The page banner: the painting, the greeting and the Advent wreath, at the top of the Me and Family pages */
+.theme-banner { position: relative; overflow: hidden; border-radius: 1.25rem; min-height: 9.5rem; padding: 1.1rem 1.25rem;
+  display: flex; align-items: flex-end; gap: 1rem; isolation: isolate;
+  background: var(--scene) center 40% / cover no-repeat, rgb(var(--surface));
+  box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.35); }
+.theme-banner::before { content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, rgb(var(--surface) / 0.94) 0%, rgb(var(--surface) / 0.78) 45%, rgb(var(--surface) / 0) 80%); }
+.theme-banner-text { min-width: 0; flex: 1; }
+.theme-banner-text h1 { margin: 0; }
+.theme-greeting { margin: 0.35rem 0 0; font-family: "Fraunces Variable", "Source Serif 4", Georgia, serif; font-size: 1.7rem; line-height: 1.05;
+  font-weight: 560; font-variation-settings: "SOFT" 100, "WONK" 1, "opsz" 72; color: rgb(var(--action)); text-wrap: balance; }
+.theme-count { margin: 0.3rem 0 0; font-size: 0.95rem; font-weight: 600; color: rgb(var(--ink) / 0.8); }
+/* the wreath sits in the bottom corner, so the page title above it keeps the full width */
+.theme-banner-wreath { position: absolute; right: 0.6rem; bottom: 0.2rem; width: 6.5rem; height: auto;
+  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.35)); }
+.theme-banner-wreath ~ .theme-banner-text .theme-greeting, .theme-banner-wreath ~ .theme-banner-text .theme-count { margin-right: 6.5rem; }
+@media (min-width: 768px) { .theme-banner { min-height: 11rem; padding: 1.5rem 1.75rem; } .theme-greeting { font-size: 2.2rem; } .theme-banner-wreath { width: 8.5rem; right: 1rem; }
+  .theme-banner-wreath ~ .theme-banner-text .theme-greeting, .theme-banner-wreath ~ .theme-banner-text .theme-count { margin-right: 9rem; } }
 
-/* Falling snow or drifting stars: the wall and the screensaver only, never phones */
-.theme-snow { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
-.theme-snow i { position: absolute; top: -4%; border-radius: 50%; background: rgb(var(--deco-snow, 255 255 255) / 0.85);
+/* ── Motion: snow for the fireside, a twinkling sky for the Nativity (the wall only; never phones) ──────────── */
+.theme-snow, .theme-twinkle { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+.theme-snow i { position: absolute; top: -4%; border-radius: 50%; background: #fff; box-shadow: 0 0 6px rgb(255 255 255 / 0.6);
   animation: theme-fall linear infinite; will-change: transform; }
-.theme-snow.stars i { background: rgb(var(--deco-2)); border-radius: 0;
-  clip-path: polygon(50% 0, 61% 38%, 100% 50%, 61% 62%, 50% 100%, 39% 62%, 0 50%, 39% 38%); animation-name: theme-drift; }
-html:not(.dark) .theme-snow:not(.stars) i { background: rgb(var(--deco-2) / 0.28); }
 @keyframes theme-fall { to { transform: translate3d(var(--sway, 3vw), 108vh, 0); } }
-@keyframes theme-drift { 0% { transform: translate3d(0, 0, 0) scale(0.6); opacity: 0; } 15% { opacity: 0.9; }
-  100% { transform: translate3d(var(--sway, 6vw), 108vh, 0) scale(1); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .theme-snow { display: none; } }
+.theme-twinkle i { position: absolute; border-radius: 50%; background: #FFF6DA; box-shadow: 0 0 10px 2px rgb(255 236 180 / 0.7);
+  animation: theme-twinkle ease-in-out infinite alternate; }
+@keyframes theme-twinkle { from { opacity: 0.1; transform: scale(0.6); } to { opacity: 0.95; transform: scale(1); } }
+.theme-flame { animation: theme-flicker 2.6s ease-in-out infinite alternate; }
+@keyframes theme-flicker { 0% { transform: scale(1, 1); } 40% { transform: scale(0.96, 1.06); } 100% { transform: scale(1.03, 0.95); } }
+@media (prefers-reduced-motion: reduce) { .theme-snow, .theme-twinkle { display: none; } .theme-flame { animation: none; } }

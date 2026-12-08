@@ -218,25 +218,61 @@ button.wall-card { cursor: pointer; }
 .wall-note-board { height: 23em; width: auto; max-width: 100%; justify-self: center; }
 .wall-stacked .wall-note-board { height: auto; width: 100%; }
 
-/* themes: the greeting in place of the brand, and the Advent wreath beside it (themes.css has the colours) */
-.wall-brand.themed { color: rgb(var(--action)); white-space: nowrap; }
-.wall-brand.themed small { letter-spacing: 0.12em; }
-.wall-wreath { height: 2.8em; width: auto; flex: none; margin-right: -0.4em; }
-.wall-stacked .wall-wreath { height: 2.6em; }
-/* the still decoration: Traditional's garland along the top, the Nativity's star and stable in the header,
-   a soft background, and a small mark on every card title */
-.wall-themed { background-image: linear-gradient(180deg, rgb(var(--deco-2) / 0.10), transparent 45%); }
-html.theme-christmas-nativity .wall-themed {
-  background-image: radial-gradient(ellipse 70% 45% at 50% 0%, rgb(var(--deco-2) / 0.16), transparent 70%); }
-.wall-garland { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: 1.15em; pointer-events: none; }
-.wall-stacked .wall-garland { position: relative; height: 1.4em; margin: -0.6em -1em 0; width: calc(100% + 2em); }
-.wall-nativity { height: 3.9em; width: auto; flex: none; margin: -0.7em -0.3em -0.2em auto; }
-.wall-stacked .wall-nativity { display: none; }
-/* a small mark before each card title (outside the title's flex row, so its layout doesn't change) */
-html[class*="theme-christmas"] .wall-ctitle { position: relative; padding-left: 1.35em; }
-html[class*="theme-christmas"] .wall-ctitle::before { content: "\2744"; position: absolute; left: 0; top: 0; color: rgb(var(--deco-1)); letter-spacing: 0; }
-html.theme-christmas-nativity .wall-ctitle::before { content: "\2726"; color: rgb(var(--deco-2)); }
-/* two short lines under the greeting (family name, countdown) so a running timer always has room in the header */
-.wall-brand.themed { font-size: 1.4em; max-width: 9em; flex-shrink: 0; }
-.wall-brand.themed small { overflow: hidden; text-overflow: ellipsis; font-size: 0.4em; }
-.wall-brand.themed small + small { margin-top: 0.25em; }
+/* themes: the painted scene behind the board, the cards as panes of glass over it, and the greeting in place of
+   the brand (themes.css has the colours and the paintings) */
+.wall-themed { background: var(--scene-soft) center / cover no-repeat, rgb(var(--canvas)); }
+@media (max-aspect-ratio: 4/5) {
+  .wall-themed { background: linear-gradient(180deg, rgb(var(--canvas) / 0.6), rgb(var(--canvas) / 0) 12%),
+    var(--scene-tall-soft) center top / cover no-repeat fixed, rgb(var(--canvas)); }
+}
+.wall-themed .wall-card:not(.wall-slip), .wall-themed .wall-door:not(.emerald), .wall-themed .wall-pillbtn:not(.emerald), .wall-themed .wall-head .wall-iconbtn {
+  background: rgb(var(--surface) / var(--glass)); border-color: rgb(255 255 255 / 0.55);
+  box-shadow: 0 0.6em 1.6em -0.7em rgb(0 0 0 / 0.45); }
+.dark .wall-themed .wall-card:not(.wall-slip), .dark .wall-themed .wall-door:not(.emerald), .dark .wall-themed .wall-pillbtn:not(.emerald),
+.dark .wall-themed .wall-head .wall-iconbtn { border-color: rgb(255 240 220 / 0.12); }
+.wall-themed .wall-slip { box-shadow: 0 0.6em 1.6em -0.7em rgb(0 0 0 / 0.45); }
+/* card titles: a warm serif in sentence case instead of small capitals */
+.wall-themed .wall-ctitle { font-family: "Fraunces Variable", "Source Serif 4", Georgia, serif; font-variation-settings: "SOFT" 100, "opsz" 36;
+  font-size: 1.12em; font-weight: 600; letter-spacing: 0; text-transform: none; color: rgb(var(--action)); margin-bottom: 0.45em; }
+.wall-themed .wall-ctitle span { font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif; font-size: 0.66em; color: rgb(var(--muted)); }
+.wall-themed .wall-slip .wall-ctitle { color: #7a6a2a; }
+/* the header is one long pane of glass; the buttons in it are quieter so they don't stack glass on glass */
+.wall-themed .wall-head { background: rgb(var(--surface) / var(--glass)); border: 1px solid rgb(255 255 255 / 0.55); border-radius: 0.95em;
+  padding: 0 0.7em 0 0.9em; box-shadow: 0 0.6em 1.6em -0.7em rgb(0 0 0 / 0.45); }
+.dark .wall-themed .wall-head { border-color: rgb(255 240 220 / 0.12); }
+.wall-themed .wall-head .wall-pillbtn:not(.emerald), .wall-themed .wall-head .wall-iconbtn { background: rgb(var(--ink) / 0.06); border-color: rgb(var(--ink) / 0.14); box-shadow: none; }
+.wall-themed .wall-head .wall-iconbtn { align-self: center; }
+.wall-brand.themed { font-family: "Fraunces Variable", "Source Serif 4", Georgia, serif; font-variation-settings: "SOFT" 100, "WONK" 1, "opsz" 96;
+  font-weight: 560; font-size: 1.75em; line-height: 0.95; color: rgb(var(--action)); white-space: nowrap; max-width: 9.5em; flex-shrink: 0; }
+.wall-brand.themed small { font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif; font-size: 0.36em; letter-spacing: 0; text-transform: none;
+  font-weight: 600; color: rgb(var(--ink) / 0.85); margin-top: 0.45em; overflow: hidden; text-overflow: ellipsis; }
+.wall-brand.themed small + small { margin-top: 0.15em; color: rgb(var(--honey)); }
+.wall-wreath { height: 3.7em; width: auto; flex: none; margin: -0.3em -0.5em -0.4em -0.4em; filter: drop-shadow(0 0.25em 0.35em rgb(0 0 0 / 0.35)); }
+.wall-stacked .wall-wreath { height: 3em; }
+
+/* the holiday screensaver: the painting in full, like the front of a Christmas card */
+.wall-saver.holiday { padding: 0; display: block; background: var(--scene) center / cover no-repeat, rgb(var(--canvas)); color: rgb(var(--ink)); }
+.hs-shade { position: absolute; inset: 0; background:
+  linear-gradient(90deg, rgb(var(--canvas) / 0.88) 0%, rgb(var(--canvas) / 0.62) 30%, rgb(var(--canvas) / 0) 52%),
+  linear-gradient(0deg, rgb(var(--canvas) / 0.5) 0%, rgb(var(--canvas) / 0) 28%); }
+.hs-card { position: absolute; left: 2.2em; top: 1.8em; bottom: 7.4em; width: 23em; display: flex; flex-direction: column; z-index: 2; }
+.hs-time { font-size: 5.2em; font-weight: 600; line-height: 0.9; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.hs-date { font-size: 1.15em; font-weight: 600; color: rgb(var(--ink) / 0.8); margin-top: 0.5em; }
+.hs-wx { display: flex; align-items: center; gap: 0.4em; font-size: 1.05em; color: rgb(var(--ink) / 0.8); margin-top: 0.3em; }
+.hs-greet { margin-top: auto; font-family: "Fraunces Variable", "Source Serif 4", Georgia, serif; font-variation-settings: "SOFT" 100, "WONK" 1, "opsz" 144;
+  font-weight: 520; font-size: 4.1em; line-height: 0.92; color: rgb(var(--action)); text-wrap: balance; }
+.hs-from { font-family: "Fraunces Variable", "Source Serif 4", Georgia, serif; font-style: italic; font-variation-settings: "SOFT" 100, "opsz" 48;
+  font-size: 1.6em; margin-top: 0.3em; color: rgb(var(--ink) / 0.9); }
+.hs-count { display: flex; align-items: center; gap: 0.6em; margin-top: 0.9em; font-size: 1.2em; font-weight: 600; }
+.hs-count b { font-family: "Fraunces Variable", Georgia, serif; font-size: 2.2em; line-height: 1; color: rgb(var(--honey)); font-variant-numeric: lining-nums; }
+.hs-count svg { height: 3.2em; width: auto; margin-left: 0.6em; filter: drop-shadow(0 0.25em 0.35em rgb(0 0 0 / 0.35)); }
+.hs-strip { position: absolute; left: 2.2em; right: 2.2em; bottom: 1.6em; height: 4.6em; display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 0.8em; z-index: 2; }
+.hs-strip > div { background: rgb(var(--surface) / var(--glass)); border: 1px solid rgb(255 255 255 / 0.25); border-radius: 0.9em; padding: 0.6em 0.9em;
+  min-width: 0; display: flex; flex-direction: column; justify-content: center; box-shadow: 0 0.6em 1.6em -0.7em rgb(0 0 0 / 0.5); }
+.hs-strip small { font-size: 0.75em; font-weight: 600; color: rgb(var(--muted)); }
+.hs-strip p { margin: 0; font-size: 1.05em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hs-strip p.v { font-family: "Source Serif 4", Georgia, serif; font-style: italic; font-weight: 400; }
+.hs-hint { position: absolute; right: 2.4em; top: 1.6em; font-size: 0.75em; color: rgb(var(--ink) / 0.7); z-index: 2; }
+/* the Nativity's stable sits low on the left of its painting: keep the strip to the right so the stable shows */
+html.theme-christmas-nativity .hs-strip { left: 31em; height: auto; grid-template-columns: 1fr 1fr; grid-auto-rows: 4.4em; }
+html.theme-christmas-nativity .hs-strip > div:last-child { grid-column: 1 / -1; }

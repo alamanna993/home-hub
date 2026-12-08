@@ -14,7 +14,7 @@ import DailyVerse from '../components/DailyVerse'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
 import { useAuth } from '../hooks/useAuth'
 import { useTheme } from '../hooks/useTheme'
-import { ThemeLine } from '../components/ThemeDecor'
+import { ThemeBanner } from '../components/ThemeDecor'
 import { cn, daysLeftText } from '../lib/utils'
 import { getUse24, formatTime, localIso } from '../lib/time'
 import { getDiaryDay, todayYmd, type DaySummary } from '../lib/diary'
@@ -131,11 +131,12 @@ export default function Dashboard() {
 
   return (
     <Page className="space-y-5">
-      <header>
-        <p className="text-sm font-medium text-honey">{dateText}</p>
-        <h1 className="text-2xl font-semibold text-ink">{greeting(now.getHours())}{username ? `, ${username}` : ''}</h1>
-        <ThemeLine theme={theme} />
-      </header>
+      <ThemeBanner theme={theme}>
+        <header>
+          <p className="text-sm font-medium text-honey">{dateText}</p>
+          <h1 className="text-2xl font-semibold text-ink">{greeting(now.getHours())}{username ? `, ${username}` : ''}</h1>
+        </header>
+      </ThemeBanner>
 
       <DailyVerse />
 

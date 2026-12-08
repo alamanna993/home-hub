@@ -3,7 +3,7 @@ import { mediaUrl, type CalendarEvent, type DailyVerse, type Meal, type Recipe, 
 import { formatTime, getUse24 } from '../../lib/time'
 import { WeatherIcon, asOf, splitDay, type byPerson } from './cards'
 import type { ResolvedTheme } from '../../lib/api'
-import { WallMotion, countdownText } from '../ThemeDecor'
+import { AdventWreath, WallMotion, countdownText } from '../ThemeDecor'
 
 const part = (h: number) => (h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening')
 
@@ -20,6 +20,9 @@ export default function Screensaver({ now, weather, events, dinner, dinnerRecipe
   const photo = mediaUrl(dinnerRecipe?.image_url)
   const soon = upcoming[0]
   const time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: !getUse24() })
+  if (theme?.id && theme.greeting) return (
+    <HolidaySaver now={now} time={time} weather={weather} next={dayAhead[0]} dinner={dinner} verse={verse} theme={theme} onWake={onWake} />
+  )
   return (
     <div className="wall-saver" onClick={onWake} role="button" tabIndex={0} aria-label="Screensaver. Touch to go back to the board"
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') onWake() }}>
@@ -79,6 +82,44 @@ export default function Screensaver({ now, weather, events, dinner, dinnerRecipe
         </div>
       </div>
       <div className="sv-foot"><span>Today at Home</span><span>Touch anywhere for the board</span></div>
+    </div>
+  )
+}
+
+/** A holiday's screensaver: the theme's painting in full, with the greeting written on it like a card. */
+function HolidaySaver({ now, time, weather, next, dinner, verse, theme, onWake }: {
+  now: Date; time: string; weather: Weather | null; next?: CalendarEvent; dinner?: Meal; verse: DailyVerse | null
+  theme: ResolvedTheme; onWake: () => void
+}) {
+  const r = weather?.reading
+  const days = theme.countdown?.days
+  const verseText = verse?.available && verse.verses?.length ? verse.verses.map(v => v.text).join(' ') : null
+  return (
+    <div className="wall-saver holiday" onClick={onWake} role="button" tabIndex={0} aria-label="Screensaver. Touch to go back to the board"
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') onWake() }}>
+      <div className="hs-shade" />
+      <WallMotion theme={theme} />
+      <span className="hs-hint">Touch anywhere for the board</span>
+      <div className="hs-card">
+        <div className="hs-time">{time.replace(/\s?[AP]M$/i, '')}</div>
+        <div className="hs-date">{now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</div>
+        {r && r.current.temp != null && (
+          <div className="hs-wx"><WeatherIcon icon={r.current.icon} day={r.current.is_day} className="h-[1.3em] w-[1.3em]" />
+            {r.current.temp}° {r.current.label}{r.today.high != null && `, high ${r.today.high}°`}</div>
+        )}
+        <div className="hs-greet">{days === 0 ? `${theme.greeting}!` : theme.greeting}</div>
+        {theme.family_name && <div className="hs-from">from the {theme.family_name}</div>}
+        <div className="hs-count">
+          {days != null && days > 0 && <><b>{days}</b><span>{days === 1 ? 'sleep until' : 'sleeps until'}<br />{theme.countdown?.title}</span></>}
+          {theme.advent != null && <AdventWreath lit={theme.advent} />}
+        </div>
+      </div>
+      <div className="hs-strip">
+        <div><small>Supper tonight</small><p>{dinner ? dinner.title : 'Not planned yet'}</p></div>
+        <div><small>{next ? (next.all_day ? 'Today' : `Next, at ${formatTime(next.start.slice(11, 16), getUse24())}`) : 'The rest of today'}</small>
+          <p>{next ? next.title : 'Nothing else on the calendar'}</p></div>
+        <div><small>{verseText ? `${verse?.reference}` : 'Verse of the day'}</small><p className="v">{verseText ?? 'Opens when the Bible is set up'}</p></div>
+      </div>
     </div>
   )
 }

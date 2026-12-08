@@ -10,6 +10,7 @@ import { EmeraldChatProvider } from './hooks/useEmeraldChat'
 import ProtectedRoute from './components/ProtectedRoute'
 import Sidebar from './components/Sidebar'
 import TopBar from './components/TopBar'
+import { cn } from './lib/utils'
 import MobileTopBar from './components/MobileTopBar'
 import BottomTabs from './components/BottomTabs'
 import GroupSwitcher from './components/GroupSwitcher'
@@ -55,7 +56,7 @@ function AppLayout() {
 
   return (
     <EmeraldChatProvider>
-      <div className="flex h-app overflow-hidden bg-canvas">
+      <div className={cn('flex h-app overflow-hidden', theme?.id ? 'theme-app' : 'bg-canvas')}>
         {/* Tablet and desktop: rail / sidebar */}
         <div className="hidden shrink-0 md:block">
           <Sidebar />
@@ -64,7 +65,6 @@ function AppLayout() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <MobileTopBar />
           <TopBar />
-          {theme?.id && <div className="theme-ribbon" aria-hidden />}
           <GroupSwitcher />
           <main className="min-w-0 flex-1 overflow-y-auto">
             <PageErrorBoundary path={pathname}>
