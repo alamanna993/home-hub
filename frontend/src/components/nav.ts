@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, Apple, BookMarked, Pill, BookOpen, StickyNote, CalendarDays, ClipboardList, MapPin, Package, ShoppingCart, Sun, Tag, Tv, UserRound, Users, UtensilsCrossed,
+  AlertTriangle, Apple, BookMarked, Pill, BookOpen, StickyNote, CalendarDays, ClipboardList, MapPin, Package, Refrigerator, ShoppingCart, Sun, Tag, Tv, UserRound, Users, UtensilsCrossed,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -11,6 +11,7 @@ export const KITCHEN: NavItem[] = [
   { to: '/shopping', label: 'Shopping', icon: ShoppingCart },
   { to: '/inventory', label: 'Inventory', icon: Package },
   { to: '/recipes', label: 'Recipes', icon: BookOpen },
+  { to: '/leftovers', label: 'Leftovers', icon: Refrigerator },
   { to: '/notes', label: 'Notes', icon: StickyNote },
 ]
 export const PLAN: NavItem[] = [

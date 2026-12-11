@@ -17,6 +17,7 @@ import FoodSheet from '../components/diary/FoodSheet'
 import WorkoutSheet from '../components/diary/WorkoutSheet'
 import DailyVerse from '../components/DailyVerse'
 import MedsToday from '../components/MedsToday'
+import { DinnerLeftovers, LeftoversCard } from '../components/LeftoverSheet'
 import { NotePreview, PAPER, noteAge } from '../components/NoteBoard'
 import PersonAvatar from '../components/PersonAvatar'
 import { ThemeBanner } from '../components/ThemeDecor'
@@ -133,6 +134,8 @@ export default function Me() {
       {/* Vitamins and medicine: what's due today (private) */}
       {data && <MedsToday />}
 
+      <LeftoversCard />
+
       {/* My week */}
       {data && <MyWeek events={data.events ?? []} calendars={data.calendars ?? 0} />}
 
@@ -183,6 +186,7 @@ export default function Me() {
           </span>
           <ChevronRight size={20} aria-hidden className="text-muted" />
         </Link>
+        <DinnerLeftovers dinner={dinner} className="border-t border-line" />
         <Link to="/shopping" className="flex min-h-14 items-center gap-3 border-t border-line px-4">
           <ShoppingCart size={22} aria-hidden className="shrink-0 text-action" />
           <span className="flex-1 text-base font-medium text-ink">Shopping list</span>

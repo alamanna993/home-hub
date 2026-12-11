@@ -8,8 +8,10 @@ import { WallMotion, adventText, countdownText } from '../ThemeDecor'
 const part = (h: number) => (h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening')
 
 /** When the wall sits idle: the family's front page. Touch anywhere to go back to the board. */
-export default function Screensaver({ now, weather, events, dinner, dinnerRecipe, upcoming, people, verse, theme, onWake }: {
+export default function Screensaver({ now, weather, events, dinner, dinnerRecipe, upcoming, people, verse, theme, leftoverNote, onWake }: {
   now: Date; weather: Weather | null; events: CalendarEvent[]; dinner?: Meal; dinnerRecipe: Recipe | null
+  /** 'Leftover chili needs eating today', under the supper */
+  leftoverNote?: string | null
   upcoming: Upcoming[]; people: ReturnType<typeof byPerson>; verse: DailyVerse | null
   /** The wall's theme (only on the landscape wall: its motion never runs on a phone) */
   theme?: ResolvedTheme | null; onWake: () => void
@@ -21,7 +23,7 @@ export default function Screensaver({ now, weather, events, dinner, dinnerRecipe
   const soon = upcoming[0]
   const time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: !getUse24() })
   if (theme?.id && theme.greeting) return (
-    <HolidaySaver now={now} time={time} weather={weather} next={dayAhead[0]} dinner={dinner} verse={verse} theme={theme} onWake={onWake} />
+    <HolidaySaver now={now} time={time} weather={weather} next={dayAhead[0]} dinner={dinner} verse={verse} theme={theme} leftoverNote={leftoverNote} onWake={onWake} />
   )
   return (
     <div className="wall-saver" onClick={onWake} role="button" tabIndex={0} aria-label="Screensaver. Touch to go back to the board"
@@ -50,6 +52,7 @@ export default function Screensaver({ now, weather, events, dinner, dinnerRecipe
             {!photo && <UtensilsCrossed className="h-[3em] w-[3em]" aria-hidden />}
           </div>
           <p className="sv-head" style={{ margin: 0 }}>{dinner ? dinner.title : 'Dinner isn\'t planned yet'}</p>
+          {leftoverNote && <p className="sv-left">{leftoverNote}</p>}
         </div>
         <div>
           <span className="sv-k">The day ahead</span>
@@ -87,8 +90,9 @@ export default function Screensaver({ now, weather, events, dinner, dinnerRecipe
 }
 
 /** A holiday's screensaver: the theme's painting in full, with the greeting written on it like a card. */
-function HolidaySaver({ now, time, weather, next, dinner, verse, theme, onWake }: {
+function HolidaySaver({ now, time, weather, next, dinner, verse, theme, leftoverNote, onWake }: {
   now: Date; time: string; weather: Weather | null; next?: CalendarEvent; dinner?: Meal; verse: DailyVerse | null
+  leftoverNote?: string | null
   theme: ResolvedTheme; onWake: () => void
 }) {
   const r = weather?.reading
@@ -115,7 +119,7 @@ function HolidaySaver({ now, time, weather, next, dinner, verse, theme, onWake }
         {adventText(theme.advent, true) && <div className="hs-advent">{adventText(theme.advent, true)}</div>}
       </div>
       <div className="hs-strip">
-        <div><small>Supper tonight</small><p>{dinner ? dinner.title : 'Not planned yet'}</p></div>
+        <div><small>Supper tonight</small><p>{dinner ? dinner.title : 'Not planned yet'}</p>{leftoverNote && <p className="hs-left">{leftoverNote}</p>}</div>
         <div><small>{next ? (next.all_day ? 'Today' : `Next, at ${formatTime(next.start.slice(11, 16), getUse24())}`) : 'The rest of today'}</small>
           <p>{next ? next.title : 'Nothing else on the calendar'}</p></div>
         <div><small>{verseText ? `${verse?.reference}` : 'Verse of the day'}</small><p className="v">{verseText ?? 'Opens when the Bible is set up'}</p></div>

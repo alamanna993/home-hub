@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { CalendarDays, Heart, PencilLine, ShoppingCart, Timer, X } from 'lucide-react'
 import {
-  completeChore, errorText, getChores, getDailyVerse, getDisplayConfig, getEvents, getFamily, getMeals, getRecipe, getShopping,
+  completeChore, errorText, getChores, getDailyVerse, getDisplayConfig, getEvents, getFamily, getLeftovers, getMeals, getRecipe, getShopping,
   getUpcoming, getWeather, uncompleteChore, getRewards, askReward, cancelReward, tickChoreStep, getMemory, getCurrentNote, postNote,
   type RewardShop, type MemoryFamily, type FamilyNote, type CalendarEvent, type Chore, type DailyVerse, type DisplayConfig, type FamilyMember, type Meal, type Recipe,
-  type ShoppingLine, type Upcoming, type Weather,
+  type LeftoverList, type ShoppingLine, type Upcoming, type Weather,
 } from '../lib/api'
 import { EmeraldChatProvider, useEmeraldChat } from '../hooks/useEmeraldChat'
 import EmeraldPanel from '../components/EmeraldPanel'
@@ -14,7 +14,7 @@ import { EmeraldMark } from '../components/EmeraldMark'
 import { cn } from '../lib/utils'
 import { getUse24, localIso } from '../lib/time'
 import {
-  ChoresCard, ComingUpCard, DayView, FamilyView, MemorySheet, NoteCard, NoteSheet, PersonSheet, ShoppingCard, TodayCard, VerseCard, WeatherNow, byPerson, choresToday, ymd,
+  ChoresCard, ComingUpCard, DayView, FamilyView, LeftoversSheet, MemorySheet, leftoverUrgent, NoteCard, NoteSheet, PersonSheet, ShoppingCard, TodayCard, VerseCard, WeatherNow, byPerson, choresToday, ymd,
 } from '../components/display/cards'
 import { TimerBanner, TimerChips, TimerSheet, unlockSound, useTimers } from '../components/display/timers'
 import Screensaver from '../components/display/Screensaver'
@@ -105,7 +105,7 @@ export default function Display() {
   )
 }
 
-type Sheet = null | { kind: 'note' } | { kind: 'memory' } | { kind: 'timer' } | { kind: 'person'; name: string } | { kind: 'day' } | { kind: 'family' }
+type Sheet = null | { kind: 'note' } | { kind: 'memory' } | { kind: 'timer' } | { kind: 'person'; name: string } | { kind: 'day' } | { kind: 'family' } | { kind: 'leftovers' }
 
 function DisplayScreen() {
   const { openPanel } = useEmeraldChat()
@@ -119,6 +119,7 @@ function DisplayScreen() {
   const [memory, setMemory] = useState<MemoryFamily | null>(null)
   const [note, setNote] = useState<FamilyNote | null>(null)
   const [meals, setMeals] = useState<Meal[]>([])
+  const [leftovers, setLeftovers] = useState<LeftoverList | null>(null)
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [family, setFamily] = useState<FamilyMember[]>([])
   const [shopping, setShopping] = useState<ShoppingLine[]>([])
@@ -144,6 +145,7 @@ function DisplayScreen() {
     getEvents(localIso(start), localIso(end)).then(setEvents).catch(() => {})
     getFamily().then(setFamily).catch(() => {})
     getShopping().then(setShopping).catch(() => {})
+    getLeftovers().then(setLeftovers).catch(() => {})
     getMeals(ymd(day), ymd(day)).then(m => {
       setMeals(m)
       const dinner = m.find(x => x.meal_type === 'dinner' && x.recipe_id)
@@ -249,7 +251,8 @@ function DisplayScreen() {
 
       <div className="wall-grid">
         <div className="wall-col" style={{ gridTemplateRows: 'minmax(0, 1.3fr) minmax(0, 1fr)' }}>
-          <TodayCard events={events} now={now} dinner={dinner} dinnerRecipe={dinnerRecipe} rows={stage ? 4 : 6} />
+          <TodayCard events={events} now={now} dinner={dinner} dinnerRecipe={dinnerRecipe} rows={stage ? 4 : 6}
+            leftovers={leftovers?.leftovers} onLeftovers={() => setSheet({ kind: 'leftovers' })} />
           <VerseCard verse={verse} memory={memory} onMemory={() => setSheet({ kind: 'memory' })} />
         </div>
         <ChoresCard people={people} upcoming={upcoming} coins={coins} now={now} onOpen={name => setSheet({ kind: 'person', name })} />
@@ -290,9 +293,14 @@ function DisplayScreen() {
           balance={shop?.balances.find(b => b.name === person.name)} onAsk={ask} onCancel={cancelAsk} onClose={close} />
       )}
       {sheet?.kind === 'day' && <DayView upcoming={upcoming} onClose={close} onChanged={() => getUpcoming().then(setUpcoming).catch(() => {})} />}
+      {sheet?.kind === 'leftovers' && (
+        <LeftoversSheet leftovers={leftovers?.leftovers ?? []} dinner={dinner} defaultDays={leftovers?.default_days ?? 4} onClose={close}
+          onChanged={() => getLeftovers().then(setLeftovers).catch(() => {})} />
+      )}
       {sheet?.kind === 'family' && <FamilyView people={people} onClose={close} onOpen={name => setSheet({ kind: 'person', name })} />}
       {saver && (
         <Screensaver now={now} weather={weather} events={events} dinner={dinner} dinnerRecipe={dinnerRecipe} upcoming={upcoming}
+          leftoverNote={leftoverUrgent(leftovers?.leftovers ?? [])}
           people={people} verse={verse} theme={stage ? theme : null} onWake={() => { lastTouch.current = Date.now(); setSaver(false) }} />
       )}
       <TimerBanner t={timers} />

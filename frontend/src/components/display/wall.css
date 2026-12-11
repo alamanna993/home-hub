@@ -54,6 +54,16 @@ button.wall-card { cursor: pointer; }
 .wall-dinner b { font-size: 0.65em; letter-spacing: 0.18em; color: rgb(var(--honey)); }
 .wall-dinner .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wall-dinner img { width: 2.4em; height: 2.4em; border-radius: 0.4em; object-fit: cover; flex: none; }
+.wall-left { display: flex; align-items: center; gap: 0.6em; margin-top: 0.45em; padding: 0.35em 0; border: 0; background: none;
+  color: rgb(var(--muted)); font: inherit; font-size: 0.9em; text-align: left; cursor: pointer; min-width: 0; width: 100%; }
+.wall-left b { font-size: 0.68em; letter-spacing: 0.18em; flex: none; }
+.wall-left .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgb(var(--ink)); }
+.wall-left.urgent, .wall-left.urgent .name { color: rgb(var(--action)); font-weight: 600; }
+.wall-leftover { cursor: default; }
+.wall-leftover .ic { color: rgb(var(--muted)); }
+.wall-leftover.last_day { border-color: rgb(var(--action) / 0.6); }
+.wall-leftover.past { border-color: rgb(var(--danger) / 0.6); }
+.wall-leftover.past .tx small { color: rgb(var(--danger)); }
 
 /* chores */
 .wall-people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6em 0.5em; align-content: start; flex: 1; min-height: 0; overflow: hidden; }
@@ -279,3 +289,7 @@ html.theme-christmas-nativity .hs-strip > div:last-child { grid-column: 1 / -1; 
 .wall-themed .wall-clock b { font-size: 3em; }
 .wall-themed .wall-clock span { font-size: 0.92em; margin-top: 0.15em; }
 .hs-hint { background: rgb(var(--surface) / 0.65); padding: 0.25em 0.8em; border-radius: 999px; }
+
+/* leftovers on the screensaver, under the supper */
+.sv-left { margin: 0.3em 0 0; color: rgb(var(--action)); font-weight: 600; }
+.wall-saver.holiday .hs-strip p.hs-left { margin-top: 0.25em; font-size: 0.8em; font-style: italic; opacity: 0.95; }

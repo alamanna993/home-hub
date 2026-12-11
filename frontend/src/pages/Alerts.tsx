@@ -5,6 +5,8 @@ import { Badge, Button, DataTable, EmptyState, Page, PageHeader, Panel, Skeleton
 import { EmeraldMark } from '../components/EmeraldMark'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
 import CannedPanel from '../components/CannedPanel'
+import { LeftoverRow, useLeftovers } from '../components/LeftoverSheet'
+import { Link } from 'react-router-dom'
 
 // Date-only strings must not go through new Date(iso) — UTC parsing can shift them a day
 const fmtDay = (iso: string) => {
@@ -26,6 +28,9 @@ export default function Alerts() {
   const [expiring, setExpiring] = useState<Item[] | null>(null)
   const [cans, setCans] = useState<Item[] | null>(null)
   const [suggestions, setSuggestions] = useState<Item[]>([])
+  const leftoverData = useLeftovers()
+  // Leftovers on their last day, or past it
+  const leftovers = (leftoverData?.leftovers ?? []).filter(l => l.state === 'last_day' || l.state === 'past')
 
   const loadCans = () => {
     getItems({ canned_only: true }).then(setCans).catch(() => setCans([]))
@@ -66,10 +71,11 @@ export default function Alerts() {
 
   const loading = low === null || expiring === null || cans === null
   const clear = !loading && low!.length === 0 && expiring!.length === 0 && cans!.length === 0 && suggestions.length === 0
+    && leftovers.length === 0
 
   return (
     <Page>
-      <PageHeader title="Alerts" description="Food that's expiring, canned food to use up, and things that need restocking."
+      <PageHeader title="Alerts" description="Leftovers and food that's expiring, canned food to use up, and things that need restocking."
         actions={!clear && !loading && (
           <Button onClick={() => openPanel('Make me a shopping list of everything running low')}>
             <EmeraldMark size={16} className="text-emerald" />Shopping list from Emerald
@@ -84,6 +90,14 @@ export default function Alerts() {
         </Panel>
       ) : (
         <div className="space-y-6">
+          {leftovers.length > 0 && (
+            <Panel title="Leftovers" description="On their last day, or past it."
+              actions={<Link to="/leftovers" className="text-ui text-action hover:underline">All leftovers</Link>}>
+              <ul className="-my-2 divide-y divide-line">
+                {leftovers.map(l => <LeftoverRow key={l.id} l={l} onChanged={() => {}} compact />)}
+              </ul>
+            </Panel>
+          )}
           {expiring!.length > 0 && (
             <Panel title="Expiring food" description={`${expiring!.length} item${expiring!.length === 1 ? '' : 's'}`} padded={false}>
               <DataTable columns={expiringCols} rows={expiring!} rowKey={i => i.id} initialSort={{ key: 'date', dir: 'asc' }} caption="Expiring food" />

@@ -136,12 +136,27 @@ MEDS_TOOLS = [   # the person's own vitamins and medicine: private, like the foo
            "skipped": _B("true when they skipped it instead")}),
 ]
 MEDS_NAMES = {t["function"]["name"] for t in MEDS_TOOLS}
-EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS + BIBLE_TOOLS + WALL_TOOLS + MEDS_TOOLS
+LEFTOVER_TOOLS = [   # cooked food kept from a meal: not inventory items (see GLOSSARY.md)
+    _tool("save_leftovers", "Save leftovers: cooked food kept from a meal. 'we have leftover chili' -> title 'chili'; "
+          "'save tonight's dinner as leftovers' -> leave title out (uses today's planned dinner, or meal 'lunch'). "
+          "They keep 4 days unless told otherwise; 'put it in the freezer' -> frozen true. Not for groceries.",
+          {"title": _S("what the leftovers are; leave out for a planned meal"),
+           "meal": _S("which planned meal today they came from: breakfast, lunch, dinner (default dinner)"),
+           "days": _I("good for this many days, only if they said"), "frozen": _B("true when it went in the freezer"),
+           "servings": _I("about how many servings are left, if they said")}),
+    _tool("list_leftovers", "The leftovers in the fridge and freezer and how long each is good for, soonest first.", {}),
+    _tool("finish_leftover", "Mark leftovers eaten or thrown out: 'I ate the chili', 'we tossed the soup'. 'Ate some' "
+          "-> some true (takes one serving off).",
+          {"name": _S("which leftovers, as they said it"), "status": _S("eaten or tossed"),
+           "some": _B("true when only some was eaten")}, ["name"]),
+]
+LEFTOVER_NAMES = {t["function"]["name"] for t in LEFTOVER_TOOLS}
+EXTRA_TOOLS = EXTRA_TOOLS + DIARY_TOOLS + BIBLE_TOOLS + WALL_TOOLS + MEDS_TOOLS + LEFTOVER_TOOLS
 EXTRA_NAMES = {t["function"]["name"] for t in EXTRA_TOOLS}
 READ_ONLY = {"list_shopping", "list_expiring", "list_canned", "today_summary", "diary_summary",
              "diary_health_calc", "diary_food_lookup", "bible_lookup", "bible_search",
              "list_timers", "countdowns", "weather_now", "my_calendar", "memory_verses", "chore_coins",
-             "my_medicines"}
+             "my_medicines", "list_leftovers"}
 
 
 def _as_list(value) -> list[str]:
@@ -189,6 +204,8 @@ async def run(name: str, args: dict, db, source: str):
         return out
     if name in WALL_NAMES:
         return await wall_tool(name, args, db, source)
+    if name in LEFTOVER_NAMES:
+        return leftover_tool(name, args, db, source)
     if name in MEDS_NAMES:   # who they are comes from the chat (web login or their linked Telegram), never a name
         from diary_chat import current_uid
         from routers import meds
@@ -573,6 +590,73 @@ async def my_calendar(args: dict, db) -> str:
         when = d.strftime("%a %b ") + str(d.day) + (" all day" if e["all_day"] else d.strftime(" %I:%M %p").replace(" 0", " "))
         lines.append(f"{when}: {e['title']} ({src})")
     return "; ".join(lines)
+
+
+def leftover_tool(name: str, args: dict, db, source: str) -> str:
+    import leftovers as lo
+    from diary_chat import current_uid
+    from models import Leftover, MealPlan
+    from routers.chat import credited_person
+    uid = current_uid()   # the person chatting (web login or their linked Telegram), else the chat's name
+    asker = lo.who(db, db.get(User, uid)) if uid else credited_person(db, source)
+    if name == "list_leftovers":
+        rows = db.query(Leftover).filter(Leftover.status == "in").order_by(Leftover.good_until).all()
+        if not rows:
+            return "No leftovers in the fridge or freezer."
+        return "\n".join(lo.line(l) + (f" (about {l.servings} servings)" if l.servings else "") for l in rows)
+    if name == "save_leftovers":
+        title, meal = (args.get("title") or "").strip(), None
+        if not title:
+            kind = (args.get("meal") or "dinner").strip().lower()
+            meal = (db.query(MealPlan).filter(MealPlan.date == date.today(), MealPlan.meal_type == kind).first()
+                    or db.query(MealPlan).filter(MealPlan.date == date.today() - timedelta(days=1),
+                                                 MealPlan.meal_type == kind).first())
+            if not meal:
+                return f"There's no {kind} on the meal plan today. What are the leftovers?"
+            title = meal.title
+        try:
+            days = int(args["days"]) if args.get("days") not in (None, "") else lo.default_days(db)
+        except (TypeError, ValueError):
+            days = lo.default_days(db)
+        days = min(max(days, 0), 30)
+        made_on = meal.date if meal else date.today()
+        servings = args.get("servings")
+        l = Leftover(title=title[:1].upper() + title[1:200], meal_plan_id=meal.id if meal else None,
+                     recipe_id=meal.recipe_id if meal else None, meal_type=meal.meal_type if meal else None,
+                     made_on=made_on, good_until=made_on + timedelta(days=days),
+                     servings=int(servings) if str(servings or "").isdigit() and int(servings) > 0 else None,
+                     created_by=asker or "Emerald")
+        if args.get("frozen") in (True, "true", "True"):
+            lo.freeze(l)
+        db.add(l); db.commit()
+        until = l.good_until.strftime("%A, %B %d").replace(" 0", " ")
+        return (f"Saved the {l.title.lower()} as leftovers" + (", in the freezer" if l.frozen else "")
+                + f": good until {until}. " + ("I'll remind the family in its last week." if l.frozen
+                                               else "I'll remind the family each morning until it's eaten."))
+    if name == "finish_leftover":
+        what = (args.get("name") or "").strip().lower().removeprefix("the ").removeprefix("leftover ")
+        rows = db.query(Leftover).filter(Leftover.status == "in").order_by(Leftover.good_until).all()
+        hits = [l for l in rows if what and (what in l.title.lower() or l.title.lower() in what)]
+        if not hits:
+            return f"There are no leftovers called '{args.get('name')}'. " + (
+                "In the fridge: " + ", ".join(l.title for l in rows) + "." if rows else "The fridge has no leftovers.")
+        if len(hits) > 1 and len({h.title.lower() for h in hits}) > 1:
+            return "Which one: " + ", ".join(h.title for h in hits) + "?"
+        l, who = hits[0], asker or "Emerald"
+        if args.get("some") in (True, "true", "True"):
+            if l.servings and l.servings > 1:
+                l.servings -= 1
+                db.commit()
+                return f"Took one serving off the {l.title.lower()}: about {l.servings} left."
+            lo.finish(l, "eaten", who)
+            db.commit()
+            return f"That was the last of the {l.title.lower()}. Marked it eaten."
+        status = (args.get("status") or "eaten").strip().lower()
+        status = "tossed" if status.startswith(("toss", "thr", "bin", "trash", "discard")) else "eaten"
+        lo.finish(l, status, who)
+        db.commit()
+        return f"Marked the {l.title.lower()} {status}."
+    return f"Unknown tool: {name}"
 
 
 async def wall_tool(name: str, args: dict, db, source: str) -> str:

@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
-  Check, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Moon, ShoppingCart, Sun, Trash2, UtensilsCrossed,
+  Check, Cloud, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Moon, Refrigerator, RotateCcw, ShoppingCart, Snowflake, Sun, Trash2, UtensilsCrossed,
 } from 'lucide-react'
 import {
-  createCountdown, deleteCountdown, errorText, getEvents, mediaUrl,
+  createCountdown, deleteCountdown, errorText, getEvents, mediaUrl, saveLeftovers, updateLeftover, type Leftover,
   type CalendarEvent, type Chore, type CoinBalance, type DailyVerse, type FamilyMember, type FamilyNote, type NoteStroke, type Meal, type MemoryFamily, type Recipe, type RewardShop,
   type ShoppingLine, type Upcoming, type Weather,
 } from '../../lib/api'
@@ -15,6 +15,7 @@ import { formatTime, getUse24, localIso } from '../../lib/time'
 import { WallSheet } from './WallSheet'
 import MemoryStudy from '../MemoryStudy'
 import NoteBoard, { NotePreview, noteAge } from '../NoteBoard'
+import { dayWord, localDay } from '../LeftoverSheet'
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const hhmm = (iso: string) => formatTime(iso.slice(11, 16), getUse24())
@@ -88,9 +89,21 @@ export function splitDay(events: CalendarEvent[], now: Date) {
   return { earlier, ahead, next, nowOn: next && new Date(next.start).getTime() <= t }
 }
 
-export function TodayCard({ events, now, dinner, dinnerRecipe, rows = 3 }: {
+/** 'Leftover chili needs eating today' when one is on its last day or past it (the screensaver, the wall line) */
+export function leftoverUrgent(leftovers: Leftover[]) {
+  const due = leftovers.filter(l => l.state === 'last_day' || l.state === 'past')
+  if (!due.length) return null
+  const names = due.map(l => l.title.toLowerCase())
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  return `Leftover ${list} ${due.length === 1 ? 'needs' : 'need'} eating today`
+}
+
+export function TodayCard({ events, now, dinner, dinnerRecipe, rows = 3, leftovers = [], onLeftovers }: {
   events: CalendarEvent[]; now: Date; dinner?: Meal; dinnerRecipe: Recipe | null; rows?: number
+  leftovers?: Leftover[]; onLeftovers?: () => void
 }) {
+  const fridge = leftovers.filter(l => l.state !== 'frozen')
+  const urgent = fridge.some(l => l.state === 'last_day' || l.state === 'past')
   const { earlier, ahead, next, nowOn } = splitDay(events, now)
   // the next event first, then the rest in order
   const order = next ? [next, ...ahead.filter(e => e !== next)] : ahead
@@ -117,6 +130,16 @@ export function TodayCard({ events, now, dinner, dinnerRecipe, rows = 3 }: {
         <b>DINNER</b>
         <span className="name">{dinner ? dinner.title : 'Not planned yet'}</span>
       </Link>
+      {onLeftovers && (fridge.length > 0 || dinner) && (
+        <button type="button" className={`wall-left${urgent ? ' urgent' : ''}`} onClick={onLeftovers}>
+          <Refrigerator className="h-[1.2em] w-[1.2em] shrink-0" aria-hidden />
+          {fridge.length ? <>
+            <b>IN THE FRIDGE</b>
+            <span className="name">{fridge.map(l => l.title.toLowerCase()
+              + (l.state === 'last_day' ? ' (last day)' : l.state === 'past' ? ' (past its date)' : '')).join(', ')}</span>
+          </> : <span className="name">Save leftovers</span>}
+        </button>
+      )}
     </section>
   )
 }
@@ -551,6 +574,72 @@ export function DayView({ upcoming, onChanged, onClose }: { upcoming: Upcoming[]
           </form>
           <p style={{ color: 'rgb(var(--muted))', fontSize: '0.8em' }}>Birthdays come from each person (Chores page). Holidays are added for you.</p>
         </div>
+      </div>
+    </WallSheet>
+  )
+}
+
+// ------------------------------------------------------------------ leftovers
+/** Leftovers on the wall: big Ate it / Tossed rows, and one tap to save tonight's dinner */
+export function LeftoversSheet({ leftovers, dinner, defaultDays, onChanged, onClose }: {
+  leftovers: Leftover[]; dinner?: Meal; defaultDays: number; onChanged: () => void; onClose: () => void
+}) {
+  const [busy, setBusy] = useState<number | 'save' | null>(null)
+  // Finished here: kept on the sheet with an Undo until it closes (the reloaded list no longer has them)
+  const [done, setDone] = useState<Record<number, { l: Leftover; status: 'eaten' | 'tossed' }>>({})
+  const savedDinner = dinner && leftovers.some(l => l.meal_plan_id === dinner.id)
+  const until = (l: Leftover) => dayWord(localDay(l.good_until))
+  const say = (l: Leftover) => l.state === 'past' ? 'Past its date: time to toss it'
+    : l.state === 'last_day' ? 'Last day today' : l.state === 'soon' ? 'Good through tomorrow'
+    : l.frozen ? `In the freezer until ${until(l)}` : `Good until ${until(l)}`
+  async function mark(l: Leftover, status: 'eaten' | 'tossed' | 'in') {
+    setBusy(l.id)
+    try {
+      await updateLeftover(l.id, { status })
+      setDone(d => { const n = { ...d }; if (status === 'in') delete n[l.id]; else n[l.id] = { l, status }; return n })
+      onChanged()
+    } catch (e) { toast.error(errorText(e)) } finally { setBusy(null) }
+  }
+  async function saveDinner() {
+    if (!dinner) return
+    setBusy('save')
+    try {
+      const l = await saveLeftovers({ meal_plan_id: dinner.id, days: defaultDays })
+      toast.success(`Leftovers saved, good until ${until(l)}`)
+      onChanged()
+    } catch (e) { toast.error(errorText(e)) } finally { setBusy(null) }
+  }
+  const shown = [...leftovers.filter(l => l.status === 'in' && !done[l.id]), ...Object.values(done).map(d => d.l)]
+    .sort((a, b) => a.good_until.localeCompare(b.good_until) || a.id - b.id)
+  return (
+    <WallSheet title="Leftovers" onClose={onClose}
+      actions={dinner && !savedDinner ? (
+        <button type="button" className="wall-pillbtn" disabled={busy === 'save'} onClick={saveDinner}>
+          <Refrigerator aria-hidden className="h-[1.1em] w-[1.1em]" />Save the {dinner.title.toLowerCase()}
+        </button>
+      ) : undefined}>
+      <div className="wall-scroll">
+        {shown.length === 0 ? (
+          <p className="wall-empty">No leftovers in the fridge.{dinner && !savedDinner ? ` Any ${dinner.title.toLowerCase()} left after dinner? Save it above.` : ''}</p>
+        ) : shown.map(l => done[l.id] ? (
+          <div key={l.id} className="wall-task done">
+            <span className="tx"><span>{l.title}</span><small>{done[l.id].status === 'eaten' ? 'Eaten' : 'Tossed'}</small></span>
+            <button type="button" className="wall-pillbtn" disabled={busy === l.id} onClick={() => mark(l, 'in')}>
+              <RotateCcw aria-hidden className="h-[1em] w-[1em]" />Undo
+            </button>
+          </div>
+        ) : (
+          <div key={l.id} className={`wall-task wall-leftover ${l.state}`}>
+            {l.frozen ? <Snowflake className="ic h-[1.3em] w-[1.3em]" aria-hidden /> : <Refrigerator className="ic h-[1.3em] w-[1.3em]" aria-hidden />}
+            <span className="tx">{l.title}<small>{say(l)}{l.servings ? `, about ${l.servings} serving${l.servings === 1 ? '' : 's'}` : ''}</small></span>
+            <button type="button" className="wall-pillbtn emerald" disabled={busy === l.id} onClick={() => mark(l, 'eaten')}>
+              <Check aria-hidden className="h-[1em] w-[1em]" />Ate it
+            </button>
+            <button type="button" className="wall-pillbtn" disabled={busy === l.id} onClick={() => mark(l, 'tossed')}>
+              <Trash2 aria-hidden className="h-[1em] w-[1em]" />Tossed
+            </button>
+          </div>
+        ))}
       </div>
     </WallSheet>
   )

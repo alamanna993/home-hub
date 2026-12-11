@@ -18,6 +18,7 @@ SETTING_DEFINITIONS = [
     {"key": "site_title", "description": "Dashboard title shown in the sidebar", "secret": False},
     {"key": "briefing_enabled", "description": "Send the family a morning summary on Telegram: true | false", "secret": False},
     {"key": "briefing_time", "description": "When to send the morning summary, local time as HH:MM (default 07:00)", "secret": False},
+    {"key": "leftover_days", "description": "How many days leftovers keep in the fridge (default 4)", "secret": False},
     {"key": "ics_urls", "description": "External calendar feeds (iCal/ICS URLs from Google or Outlook), comma-separated. Events appear read-only on the calendar.", "secret": True},
     # Emerald's brains: primary + automatic backup
     {"key": "llm_provider", "description": "Emerald's primary brain: codex | ollama | lmstudio | openai | claude", "secret": False},
@@ -166,8 +167,9 @@ async def briefing_preview(db: Session = Depends(get_db), _: User = Depends(requ
 async def briefing_test(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     """Send today's briefing to Telegram right now."""
     from briefing import build_briefing, send_telegram
+    import leftovers
     text = await build_briefing(db)
-    result = await send_telegram(db, text)
+    result = await send_telegram(db, text, leftovers.keyboard(leftovers.needs_eating(db)))
     return {**result, "text": text}
 
 

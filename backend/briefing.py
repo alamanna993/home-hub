@@ -62,6 +62,11 @@ async def build_briefing(db: Session) -> str:
     else:
         lines += ["", "No dinner is planned yet."]
 
+    import leftovers
+    left = leftovers.briefing_lines(db, today)
+    if left:
+        lines += ["", "Leftovers to eat:"] + [f"  {t}" for t in left]
+
     due = chores_due_today(db.query(Chore).all(), today)
     by_person: dict[str, list[str]] = {}
     for c in due:
@@ -121,8 +126,8 @@ def _set(db: Session, key: str, value: str) -> None:
     db.commit()
 
 
-async def send_telegram(db: Session, text: str) -> dict:
-    """Send to every allowed Telegram chat. Returns {sent, error}."""
+async def send_telegram(db: Session, text: str, reply_markup: dict | None = None) -> dict:
+    """Send to every allowed Telegram chat (with buttons, when given). Returns {sent, error}."""
     token = _setting(db, "telegram_bot_token")
     ids = [p.strip() for p in _setting(db, "telegram_allowed_chat_ids").split(",") if p.strip().lstrip("-").isdigit()]
     if not token:
@@ -134,7 +139,8 @@ async def send_telegram(db: Session, text: str) -> dict:
         for chat_id in ids:
             try:
                 r = await client.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                                      json={"chat_id": int(chat_id), "text": text})
+                                      json={"chat_id": int(chat_id), "text": text,
+                                            **({"reply_markup": reply_markup} if reply_markup else {})})
                 if r.status_code == 200:
                     sent += 1
                 else:
@@ -201,12 +207,8 @@ async def tick(db: Session) -> None:
     except Exception:  # noqa: BLE001
         db.rollback()
         logger.exception("Medicine reminders failed")
-    if _setting(db, "briefing_enabled", "true") != "true":
-        return
     now = datetime.now()
     today = now.date().isoformat()
-    if _setting(db, "briefing_last_sent") == today:
-        return
     try:
         hh, mm = (int(x) for x in _setting(db, "briefing_time", "07:00").split(":")[:2])
     except ValueError:
@@ -214,8 +216,24 @@ async def tick(db: Session) -> None:
     due = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
     if not (due <= now <= due + timedelta(hours=SEND_WINDOW_HOURS)):
         return
+    import leftovers
+    to_eat = leftovers.needs_eating(db, now.date())
+    buttons = leftovers.keyboard(to_eat)
+    if _setting(db, "briefing_enabled", "true") != "true":
+        # No briefing, but leftovers still get their own morning message to the family chat
+        if not to_eat or _setting(db, "leftovers_last_sent") == today:
+            return
+        _set(db, "leftovers_last_sent", today)
+        result = await send_telegram(db, "\n".join(["Leftovers to eat:"] + [f"  {leftovers.line(l)}" for l in to_eat]), buttons)
+        if result["error"] and not result["sent"]:
+            logger.warning("Leftovers reminder not sent: %s", result["error"])
+            if "couldn't reach" in result["error"]:
+                _set(db, "leftovers_last_sent", "")
+        return
+    if _setting(db, "briefing_last_sent") == today:
+        return
     _set(db, "briefing_last_sent", today)   # mark first: a crash must not mean a double send
-    result = await send_telegram(db, await build_briefing(db))
+    result = await send_telegram(db, await build_briefing(db), buttons)
     if result["error"] and not result["sent"]:
         logger.warning("Morning briefing not sent: %s", result["error"])
         if "couldn't reach" in result["error"]:

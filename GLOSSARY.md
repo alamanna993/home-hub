@@ -55,3 +55,21 @@ _Avoid_: Household name, surname
 **Pinned theme**:
 A theme chosen by hand that stays on regardless of the date, overriding the calendar until unpinned.
 _Avoid_: Override, locked theme
+
+## Kitchen
+
+**Leftovers**:
+Cooked food kept from a meal, or brought home (takeout), to eat on a later day. Not an inventory item.
+_Avoid_: Leftover item, prepared food, stock
+
+**Good until**:
+The last day leftovers are safe to eat: the day they were made plus how long they keep (4 days in the fridge unless the family changes it). Set by the family's rule, not printed on a package.
+_Avoid_: Expiration date (that is a package's printed date), use-by, best-by
+
+**Frozen leftovers**:
+Leftovers put in the freezer. They keep about three months from the day they were frozen, and only join the morning reminder in their last week.
+_Avoid_: Freezer item
+
+**Eaten / tossed**:
+How leftovers leave the list: eaten, or thrown out. Either one finishes them; "ate some" only takes a serving off.
+_Avoid_: Used, consumed, deleted (deleting is only for leftovers saved by mistake)

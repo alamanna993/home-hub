@@ -235,6 +235,13 @@ async def build_house_context(db: Session) -> str:
     if meals:
         parts.append("Planned meals:\n" + "\n".join(f"- {m.date.strftime('%a')} {m.meal_type}: {m.title}" for m in meals))
 
+    import leftovers as lo
+    from models import Leftover
+    left = db.query(Leftover).filter(Leftover.status == "in").order_by(Leftover.good_until).limit(12).all()
+    if left:
+        parts.append("Leftovers in the fridge and freezer (finish_leftover marks them eaten or tossed):\n"
+                     + "\n".join(f"- {lo.line(l, today)}" for l in left))
+
     from models import Recipe
     recipes = db.query(Recipe).filter(Recipe.deleted_at.is_(None)).order_by(Recipe.title).all()
     if recipes:
@@ -388,6 +395,9 @@ WALL_RE = re.compile(
     r"\btimers?\b|\bcount ?downs?\b|\bdays? (?:until|till|til|to go)\b|\bhow (?:long|many days) (?:until|till|til|before)\b"
     r"|\bweather\b|\bforecast\b|\btemperature outside\b|\b(?:is it|will it) (?:going to )?(?:rain|snow)\b"
     r"|\bmy (?:own )?(?:calendar|schedule)\b|\bam i (?:free|busy)\b|\bmemory verses?\b|\bverse of the week\b|\bcoins?\b|\breward(?:s| shop)\b", re.I)
+
+
+LEFTOVER_RE = re.compile(r"\bleft ?overs?\b", re.I)
 
 
 def is_bible_request(text: str) -> bool:
@@ -1214,6 +1224,10 @@ async def _chat(req: ChatRequest, db: Session) -> dict:
         return await conversational_reply(req, db, {"action": "unknown"})
 
     if WALL_RE.search(req.message):
+        return await conversational_reply(req, db, {"action": "unknown"})
+
+    # Leftovers are cooked food kept from a meal, not pantry items: the tool agent has their own tools
+    if LEFTOVER_RE.search(req.message):
         return await conversational_reply(req, db, {"action": "unknown"})
 
     # Scripture: the tool agent has the offline Bible

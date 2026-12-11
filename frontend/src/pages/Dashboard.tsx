@@ -11,6 +11,7 @@ import {
 import { Button, EmptyState, Page, Panel, Skeleton } from '../components/ui'
 import { EmeraldMark } from '../components/EmeraldMark'
 import DailyVerse from '../components/DailyVerse'
+import { DinnerLeftovers, LeftoversCard } from '../components/LeftoverSheet'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
 import { useAuth } from '../hooks/useAuth'
 import { useTheme } from '../hooks/useTheme'
@@ -172,6 +173,9 @@ export default function Dashboard() {
           )}
         </Link>
       )}
+      {loaded && dinner && <DinnerLeftovers dinner={dinner} className="-mt-2 rounded-panel border border-line bg-surface" />}
+
+      <LeftoversCard />
 
       {nudges.length > 0 && (
         <ul className="space-y-2" aria-label="Emerald noticed">

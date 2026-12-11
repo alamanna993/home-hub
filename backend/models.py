@@ -507,6 +507,28 @@ class KitchenTimer(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class Leftover(Base):
+    """Cooked food kept from a meal (or brought home), with the last day it's good. Not an inventory item:
+    the inventory's expiration date is a package's printed date; this is the family's own rule (4 days, or frozen)."""
+    __tablename__ = "leftovers"
+
+    id = Column(Integer, primary_key=True)
+    title = Column(String(200), nullable=False)
+    meal_plan_id = Column(Integer, ForeignKey("meal_plans.id", ondelete="SET NULL"), nullable=True)
+    recipe_id = Column(Integer, ForeignKey("recipes.id", ondelete="SET NULL"), nullable=True)
+    meal_type = Column(String(20), nullable=True)        # the meal it came from: dinner, lunch...
+    made_on = Column(Date, nullable=False)
+    good_until = Column(Date, nullable=False)            # the last day to eat it
+    frozen = Column(Boolean, default=False)
+    servings = Column(Integer, nullable=True)            # "about 3 servings", when someone said
+    note = Column(String(300), nullable=True)
+    status = Column(String(10), default="in")            # in | eaten | tossed
+    finished_at = Column(DateTime, nullable=True)
+    finished_by = Column(String(100), nullable=True)
+    created_by = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 class Countdown(Base):
     """'14 days until the road trip' on the wall."""
     __tablename__ = "countdowns"

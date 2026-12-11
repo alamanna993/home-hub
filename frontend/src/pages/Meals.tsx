@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { BookOpen, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
+import { BookOpen, ChevronLeft, ChevronRight, Plus, Refrigerator, X } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { getMeals, createMeal, deleteMeal, getRecipes, errorText, mediaUrl, Meal, MealType, Recipe } from '../lib/api'
+import { getMeals, createMeal, deleteMeal, getLeftovers, getRecipes, errorText, mediaUrl, Leftover, Meal, MealType, Recipe } from '../lib/api'
+import { SaveLeftoversDialog, dayWord, localDay } from '../components/LeftoverSheet'
 import { Button, Dialog, Field, IconButton, Input, Page, PageHeader, Select } from '../components/ui'
 import { EmeraldMark } from '../components/EmeraldMark'
 import { useEmeraldChat } from '../hooks/useEmeraldChat'
@@ -37,6 +38,13 @@ export default function Meals() {
   const [notes, setNotes] = useState('')
   const [recipeId, setRecipeId] = useState('')
   const [saving, setSaving] = useState(false)
+  // Leftovers saved from these meals, and the meal being saved now
+  const [leftovers, setLeftovers] = useState<Leftover[]>([])
+  const [leftoverDays, setLeftoverDays] = useState(4)
+  const [savingFrom, setSavingFrom] = useState<Meal | null>(null)
+  const loadLeftovers = () => getLeftovers(true)
+    .then(r => { setLeftovers([...r.leftovers, ...(r.finished ?? [])]); setLeftoverDays(r.default_days) }).catch(() => {})
+  useEffect(() => { loadLeftovers() }, [])
 
   const days = useMemo(() =>
     Array.from({ length: 7 }, (_, i) => { const d = new Date(weekStart); d.setDate(d.getDate() + i); return d }),
@@ -91,6 +99,21 @@ export default function Meals() {
           ? <Link to={`/recipes/${m.recipe_id}`} className={cn('block font-medium leading-tight text-ink hover:underline', compact ? 'text-ui' : 'text-sm')}>{m.title}</Link>
           : <p className={cn('font-medium leading-tight text-ink', compact ? 'text-ui' : 'text-sm')}>{m.title}</p>}
         {m.notes && <p className="truncate text-xs text-muted">{m.notes}</p>}
+        {m.date <= todayKey && !/^leftover/i.test(m.title) && (() => {
+          // A planned leftover meal ("Leftover chili") doesn't make leftovers of its own
+          const saved = leftovers.find(l => l.meal_plan_id === m.id)
+          return saved
+            ? <p className="mt-0.5 flex items-center gap-1 text-xs text-muted">
+                <Refrigerator size={12} aria-hidden className="shrink-0" />
+                <span className="truncate">{saved.status === 'in'
+                  ? `${compact ? 'Until' : 'Leftovers until'} ${dayWord(localDay(saved.good_until))}`
+                  : `Leftovers ${saved.status}`}</span>
+              </p>
+            : <button type="button" onClick={() => setSavingFrom(m)} aria-label={`Save leftovers from ${m.title}`}
+                className="mt-0.5 flex items-center gap-1 whitespace-nowrap rounded text-xs font-medium text-action hover:underline">
+                <Refrigerator size={12} aria-hidden className="shrink-0" />{compact ? 'Leftovers' : 'Save leftovers'}
+              </button>
+        })()}
       </div>
       <IconButton icon={X} label={`Remove ${m.title}`} size="sm"
         className={cn('h-6 w-6 shrink-0 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100',
@@ -177,6 +200,9 @@ export default function Meals() {
           ))}
         </div>
       </div>
+
+      <SaveLeftoversDialog open={!!savingFrom} meal={savingFrom} defaultDays={leftoverDays}
+        onClose={() => setSavingFrom(null)} onSaved={loadLeftovers} />
 
       <Dialog open={!!editing} onClose={() => setEditing(null)} size="sm"
         title={editing ? `Plan ${editing.type}` : ''}

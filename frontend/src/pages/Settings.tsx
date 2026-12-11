@@ -292,6 +292,7 @@ function EmeraldSection({ api }: { api: SettingsApi }) {
 function BriefingPanel({ api }: { api: SettingsApi }) {
   const enabled = (api.settings.briefing_enabled?.value || 'true') !== 'false'
   const time = api.settings.briefing_time?.value || '07:00'
+  const keep = Number(api.settings.leftover_days?.value) || 4
   const [sending, setSending] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
   const noTelegram = api.settings.telegram_bot_token && !api.settings.telegram_bot_token.is_set
@@ -317,7 +318,7 @@ function BriefingPanel({ api }: { api: SettingsApi }) {
   }
 
   return (
-    <Panel title="Morning briefing" description="A short summary of the day, sent to the family on Telegram: events, dinner, chores, food that expires soon, what's running low.">
+    <Panel title="Morning briefing" description="A short summary of the day, sent to the family on Telegram: events, dinner, leftovers to eat, chores, food that expires soon, what's running low.">
       <div className="space-y-4">
         <label className="flex min-h-11 cursor-pointer items-center gap-3">
           <input type="checkbox" checked={enabled} onChange={e => put('briefing_enabled', e.target.checked ? 'true' : 'false')}
@@ -325,7 +326,14 @@ function BriefingPanel({ api }: { api: SettingsApi }) {
           <span className="text-sm text-ink">Send it every morning</span>
         </label>
         <Field label="Send at" hint="Family time (the server clock is set to Eastern).">
-          <Input type="time" value={time} disabled={!enabled} onChange={e => e.target.value && put('briefing_time', e.target.value)} className="w-40" />
+          <Input type="time" value={time} onChange={e => e.target.value && put('briefing_time', e.target.value)} className="w-40" />
+        </Field>
+        <Field label="Leftovers keep for" hint={enabled
+          ? 'New leftovers start with this many days. Each can be changed on the Leftovers page.'
+          : 'With the briefing off, leftovers still get their own message each morning at this time.'}>
+          <Select value={String(keep)} onChange={e => put('leftover_days', e.target.value)} className="w-40">
+            {[2, 3, 4, 5, 6, 7].map(n => <option key={n} value={n}>{n} days</option>)}
+          </Select>
         </Field>
         {noTelegram && <p className="text-ui text-warn">Add the Telegram bot token and chat IDs under Chat bots first, or nothing can be sent.</p>}
         <div className="flex flex-wrap gap-2">

@@ -43,7 +43,9 @@ def fetch_runtime_settings() -> dict:
 async def call_backend(path: str, method: str = "GET", json: dict = None, files: dict = None, data: dict = None) -> dict:
     headers = {"X-API-Key": INTERNAL_API_KEY} if INTERNAL_API_KEY else {}
     async with httpx.AsyncClient(timeout=300.0, headers=headers) as client:
-        if method == "POST":
+        if method == "PATCH":
+            r = await client.patch(f"{BACKEND_URL}{path}", json=json)
+        elif method == "POST":
             if files is not None:
                 r = await client.post(f"{BACKEND_URL}{path}", files=files, data=data)
             else:
@@ -266,6 +268,40 @@ async def on_undo_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.message.reply_text(f"❌ Something went wrong: {e}")
 
 
+async def on_leftover_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """'✓ Ate the chili' / '🗑 Tossed it' under the morning message: mark it, then take that row off the buttons."""
+    if not authorized(update):
+        return
+    query = update.callback_query
+    try:
+        _, lid, status = query.data.split("|", 2)
+        if status not in ("eaten", "tossed"):
+            raise ValueError(status)
+        who = update.effective_user.first_name if update.effective_user else None
+        left = await call_backend(f"/leftovers/{int(lid)}", "PATCH", json={"status": status, "by": who})
+        title = left.get("title", "that")
+        if left.get("status") == status and left.get("finished_by") not in (None, who):
+            note = f"{left['finished_by']} already marked the {title.lower()} {status}."
+        else:
+            note = f"Marked the {title.lower()} {status}." + (f" Thanks, {who}!" if who and status == "eaten" else "")
+        await query.answer(note)
+    except httpx.HTTPStatusError as e:
+        await query.answer("That leftover isn't on the list anymore." if e.response.status_code == 404
+                           else "I couldn't mark that. Try the app.")
+    except Exception:  # noqa: BLE001
+        await query.answer("I couldn't mark that. Try the app.")
+        return
+    # Take this leftover's row off the buttons; the rest stay for the others
+    markup = query.message.reply_markup if query.message else None
+    if markup:
+        rows = [row for row in markup.inline_keyboard
+                if not any((b.callback_data or "").startswith(f"left|{lid}|") for b in row)]
+        try:
+            await query.edit_message_reply_markup(InlineKeyboardMarkup(rows) if rows else None)
+        except Exception:  # noqa: BLE001 — an unchanged keyboard or an old message: the mark still counted
+            pass
+
+
 def main():
     import time
 
@@ -301,6 +337,7 @@ def main():
     app.add_handler(CommandHandler("find", find_cmd))
     app.add_handler(CallbackQueryHandler(on_clarify_button, pattern=r"^clarify\|"))
     app.add_handler(CallbackQueryHandler(on_undo_button, pattern=r"^undo\|"))
+    app.add_handler(CallbackQueryHandler(on_leftover_button, pattern=r"^left\|"))
     app.add_handler(MessageHandler(filters.PHOTO, on_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_message))
     logger.info("HomeHub Telegram bot starting (polling)...")

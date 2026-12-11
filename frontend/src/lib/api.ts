@@ -250,6 +250,33 @@ export const updateMeal = (id: number, data: Partial<Meal>) =>
 export const deleteMeal = (id: number) =>
   api.delete(`/meals/${id}`).then(r => r.data)
 
+// ---- Leftovers: cooked food kept from a meal, with the last day it's good ----
+export type LeftoverState = 'fresh' | 'soon' | 'last_day' | 'past' | 'frozen'
+export interface Leftover {
+  id: number; title: string; meal_plan_id: number | null; recipe_id: number | null; meal_type: MealType | null
+  made_on: string; good_until: string; frozen: boolean; servings: number | null; note: string | null
+  status: 'in' | 'eaten' | 'tossed'; finished_at: string | null; finished_by: string | null; created_by: string | null
+  days_left: number; state: LeftoverState; line: string
+}
+export interface LeftoverList { leftovers: Leftover[]; default_days: number; finished?: Leftover[] }
+export interface LeftoverSave {
+  meal_plan_id?: number; title?: string; made_on?: string; days?: number; frozen?: boolean
+  servings?: number | null; note?: string
+}
+export type LeftoverPatch = Partial<{
+  title: string; days: number; good_until: string; servings: number; note: string; frozen: boolean
+  status: 'in' | 'eaten' | 'tossed'; ate_some: boolean
+}>
+
+export const getLeftovers = (all = false) =>
+  api.get<LeftoverList>('/leftovers/', { params: all ? { all: 1 } : {} }).then(r => r.data)
+export const saveLeftovers = (data: LeftoverSave) => api.post<Leftover>('/leftovers/', data).then(r => r.data)
+export const updateLeftover = (id: number, data: LeftoverPatch) =>
+  api.patch<Leftover>(`/leftovers/${id}`, data).then(r => r.data)
+export const deleteLeftover = (id: number) => api.delete(`/leftovers/${id}`).then(r => r.data)
+export const planLeftover = (id: number, date: string, meal_type: MealType) =>
+  api.post<{ meal: Meal; leftover: Leftover }>(`/leftovers/${id}/plan`, { date, meal_type }).then(r => r.data)
+
 // ---- Chores ----
 export interface Chore {
   id: number; title: string; description?: string; icon?: string
