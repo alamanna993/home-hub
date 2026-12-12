@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Flame, Target, Trophy, UtensilsCrossed } from 'lucide-react'
 import { Button, EmptyState, Page, PageHeader, Panel, Skeleton, Tabs } from '../../components/ui'
 import { BarSeries, LineSeries, MACROS } from '../../components/diary/charts'
+import { WeightBlur, WeightValue } from '../../components/diary/HiddenWeight'
 import DiaryTabs from './DiaryTabs'
 import { errorText } from '../../lib/api'
 import { getDiaryProfile, getDiaryStats, parseYmd, round, showWater, showWeight, weightUnit, type Stats, type StatsRange, type Units } from '../../lib/diary'
@@ -118,11 +119,12 @@ export default function Progress() {
 
           {stats.weight.points.length > 0 && (
             <Panel title="Weight" description={stats.weight.change != null
-              ? `${stats.weight.change > 0 ? 'Up' : stats.weight.change < 0 ? 'Down' : 'No change,'} ${stats.weight.change !== 0 ? `${showWeight(Math.abs(stats.weight.change), units)} ${weightUnit(units)}` : ''} in this period`.trim()
+              ? (stats.weight.change === 0 ? 'No change in this period'
+                : <>{stats.weight.change > 0 ? 'Up' : 'Down'} <WeightValue text={`${showWeight(Math.abs(stats.weight.change), units)} ${weightUnit(units)}`} /> in this period</>)
               : 'One weigh-in so far'}>
-              <LineSeries points={stats.weight.points.map(p => ({ x: parseYmd(p.day).getTime(), y: Number(showWeight(p.kg, units)), label: parseYmd(p.day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }))}
+              <WeightBlur><LineSeries points={stats.weight.points.map(p => ({ x: parseYmd(p.day).getTime(), y: Number(showWeight(p.kg, units)), label: parseYmd(p.day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }))}
                 goal={stats.goal_weight_kg ? Number(showWeight(stats.goal_weight_kg, units)) : null}
-                format={y => `${y} ${weightUnit(units)}`} />
+                format={y => `${y} ${weightUnit(units)}`} /></WeightBlur>
             </Panel>
           )}
         </div>

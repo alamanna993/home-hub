@@ -7,6 +7,7 @@ import { errorText } from '../../lib/api'
 import TelegramPanel from '../../components/diary/TelegramPanel'
 import AssistantPanel from '../../components/diary/AssistantPanel'
 import FamilyMealsPanel from '../../components/diary/FamilyMealsPanel'
+import { WeightInput } from '../../components/diary/HiddenWeight'
 import {
   cmToFtIn, ftInToCm, getDiaryProfile, mlToOz, ozToMl, parseWeight, saveDiaryProfile, showWeight, suggestTargets, weightUnit,
   type Activity, type DiaryProfile, type Goal, type Suggestion, type Units,
@@ -164,7 +165,7 @@ export default function DiarySetup() {
               ) : (
                 <Field label="Height (cm)"><Input inputMode="numeric" value={cm} onChange={e => setCm(e.target.value.replace(/\D/g, ''))} placeholder="175" /></Field>
               )}
-              <Field label={`Weight (${wu})`}><Input inputMode="decimal" value={weight} onChange={e => { setWeight(e.target.value); setWeightTouched(true) }} /></Field>
+              <Field label={`Weight (${wu})`}><WeightInput inputMode="decimal" value={weight} onChange={e => { setWeight(e.target.value); setWeightTouched(true) }} /></Field>
             </div>
             <Field label="How active are you?">
               <Select value={activity} onChange={e => setActivity(e.target.value as Activity)}>
@@ -186,7 +187,7 @@ export default function DiarySetup() {
           </div>
           {goal !== 'maintain' && (
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <Field label={`Goal weight (${wu})`}><Input inputMode="decimal" value={goalWeight} onChange={e => setGoalWeight(e.target.value)} /></Field>
+              <Field label={`Goal weight (${wu})`}><WeightInput inputMode="decimal" value={goalWeight} onChange={e => setGoalWeight(e.target.value)} /></Field>
               <Field label="How fast?" hint="Slow and steady is easier to keep up">
                 <Select value={pace} onChange={e => setPace(Number(e.target.value))}>
                   {PACES.map(p => <option key={p} value={p}>{p === 0.25 ? 'Slow' : p === 0.5 ? 'Steady' : 'Faster'} · about {units === 'us' ? `${p * 2} lb` : `${p} kg`} a week</option>)}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
-  CalendarPlus, Check, ChevronRight, Droplet, Dumbbell, Hourglass, Plus, Scale, ShoppingCart, UtensilsCrossed, Users,
+  CalendarPlus, Check, ChevronRight, Droplet, Dumbbell, Eye, EyeOff, Hourglass, Plus, Scale, ShoppingCart, UtensilsCrossed, Users,
 } from 'lucide-react'
 import {
   completeChore, errorText, getCurrentNote, getMeToday, getMeals, getPeopleToPick, getShopping, linkMe, uncompleteChore,
@@ -15,6 +15,7 @@ import { Button, ConfirmDialog, Dialog, Field, Input, Page, Skeleton } from '../
 import { CalorieRing } from '../components/diary/charts'
 import FoodSheet from '../components/diary/FoodSheet'
 import WorkoutSheet from '../components/diary/WorkoutSheet'
+import { REVEAL_SECONDS, hideWeight, revealWeight, useWeightShown } from '../components/diary/HiddenWeight'
 import DailyVerse from '../components/DailyVerse'
 import MedsToday from '../components/MedsToday'
 import { DinnerLeftovers, LeftoversCard } from '../components/LeftoverSheet'
@@ -122,7 +123,7 @@ export default function Me() {
         <div className="grid grid-cols-3 gap-3">
           <Tile icon={Droplet} label="Water" value={showWater(d.water_ml, units)} sub={`of ${showWater(d.water_goal_ml, units)}`}
             action="+1 glass" onClick={water} tone="text-action" />
-          <Tile icon={Scale} label="Weight" value={d.weight ? `${showWeight(d.weight.kg, units)} ${weightUnit(units)}` : '—'}
+          <Tile icon={Scale} label="Weight" value={d.weight ? `${showWeight(d.weight.kg, units)} ${weightUnit(units)}` : '—'} hidden={!!d.weight}
             sub={d.weight ? (d.weight.day === todayYmd() ? 'today' : `on ${new Date(d.weight.day + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`) : 'not yet'}
             action="Log" onClick={() => setWeighing(true)} tone="text-honey" />
           <Tile icon={Hourglass} label="Fasting" value={d.fast ? `${Math.floor(d.fast.hours)}h ${Math.round((d.fast.hours % 1) * 60)}m` : 'Not fasting'}
@@ -227,17 +228,32 @@ function Stat({ label, value, prefix = '', tone, strong, muted }: {
   )
 }
 
-function Tile({ icon: Icon, label, value, sub, action, onClick, tone }: {
+function Tile({ icon: Icon, label, value, sub, action, onClick, tone, hidden }: {
   icon: typeof Droplet; label: string; value: string; sub: string; action: string; onClick: () => void; tone: string
+  /** A private number (weight): shown as dots until someone taps the eye. */
+  hidden?: boolean
 }) {
+  const { shown } = useWeightShown()
+  const masked = hidden && !shown
   return (
-    <button type="button" onClick={onClick} aria-label={`${label}: ${value}, ${sub}. ${action}`}
-      className="flex min-h-[8.5rem] flex-col items-start rounded-panel border border-line bg-surface p-3 text-left active:bg-ink/[0.04]">
-      <span className={cn('flex items-center gap-1.5 text-sm font-medium', tone)}><Icon size={18} aria-hidden />{label}</span>
-      <span className="mt-1.5 text-lg font-semibold leading-tight text-ink tnum">{value}</span>
-      <span className="text-sm text-muted">{sub}</span>
-      <span className="mt-auto pt-2 text-base font-semibold text-action">{action}</span>
-    </button>
+    <div className="relative">
+      <button type="button" onClick={onClick} aria-label={`${label}: ${masked ? 'hidden' : value}, ${sub}. ${action}`}
+        className="flex h-full min-h-[8.5rem] w-full flex-col items-start rounded-panel border border-line bg-surface p-3 text-left active:bg-ink/[0.04]">
+        <span className={cn('flex items-center gap-1.5 text-sm font-medium', tone)}><Icon size={18} aria-hidden />{label}</span>
+        <span className={cn('mt-1.5 text-lg font-semibold leading-tight text-ink tnum', masked && 'tracking-widest')}>
+          {masked ? `••• ${value.split(' ').pop()}` : value}
+        </span>
+        <span className="text-sm text-muted">{sub}</span>
+        <span className="mt-auto pt-2 text-base font-semibold text-action">{action}</span>
+      </button>
+      {hidden && (
+        <button type="button" onClick={shown ? hideWeight : revealWeight}
+          aria-label={shown ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()} for ${REVEAL_SECONDS} seconds`}
+          className="absolute bottom-1 right-1 flex h-11 w-11 items-center justify-center rounded-control text-muted hover:text-ink active:bg-ink/[0.06]">
+          {shown ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
+        </button>
+      )}
+    </div>
   )
 }
 

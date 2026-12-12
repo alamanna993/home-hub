@@ -7,6 +7,7 @@ import { CalorieRing, MacroBars } from '../../components/diary/charts'
 import FoodSheet from '../../components/diary/FoodSheet'
 import WorkoutSheet from '../../components/diary/WorkoutSheet'
 import DiaryTabs from './DiaryTabs'
+import { WeightValue } from '../../components/diary/HiddenWeight'
 import { errorText, mediaUrl } from '../../lib/api'
 import {
   addDays, addWater, copyEntries, dayLabel, deleteEntry, deleteWater, getDiaryDay, MEALS, mlToOz, ozToMl, round,
@@ -217,7 +218,7 @@ export default function DiaryDay() {
 
           <Panel title="Weight" description={data.weight_kg ? undefined : 'Not weighed in today.'}
             actions={<Button size="sm" icon={Scale} onClick={() => navigate('/diary/weight')}>{data.weight_kg ? 'Open' : 'Log weight'}</Button>}>
-            {data.weight_kg ? <p className="text-sm text-ink tnum">{units === 'us' ? `${(data.weight_kg * 2.2046226).toFixed(1)} lb` : `${data.weight_kg} kg`} today</p>
+            {data.weight_kg ? <p className="text-sm text-ink tnum"><WeightValue text={units === 'us' ? `${(data.weight_kg * 2.2046226).toFixed(1)} lb` : `${data.weight_kg} kg`} /> today</p>
               : <p className="text-ui text-muted">A quick weigh-in each morning makes the trend line mean something.</p>}
           </Panel>
         </div>
